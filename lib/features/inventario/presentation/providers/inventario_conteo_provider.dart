@@ -144,7 +144,8 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
   }) async {
     final productId = producto.prodId;
     final sucursalId = state.sucursalId ?? producto.sucuId;
-    if (productId == null || sucursalId == null || cantidad < 0) return false;
+    if (productId == null || sucursalId == null || !cantidad.isFinite || cantidad < 0) return false;
+    if (state.guardandoProductos.contains(productId)) return false;
 
     if (producto.sucuId != null && producto.sucuId != sucursalId) {
       state = state.copyWith(
@@ -161,42 +162,32 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
     );
 
     try {
-      final previousRecord = state.registrosHoy[productId];
+      // Cada observación física es independiente, incluso el mismo día.
+      // No actualizar un ID anterior: puede estar conciliado y auditado.
       final payload = <String, dynamic>{
         'prodId': productId,
         'sucuId': sucursalId,
         'invtCantidad': cantidad,
         'invtFecha': DateTime.now().toIso8601String(),
       };
-      final response = previousRecord?.invtId == null
-          ? await _apiClient.post<InventarioResponseModel>(
-              '/api/v1/inventario',
-              payload,
-              (json) => InventarioResponseModel.fromJson(
-                Map<String, dynamic>.from(json as Map),
-              ),
-            )
-          : await _apiClient.put<InventarioResponseModel>(
-              '/api/v1/inventario/${previousRecord!.invtId}',
-              payload,
-              (json) => InventarioResponseModel.fromJson(
-                Map<String, dynamic>.from(json as Map),
-              ),
-            );
-
-      final saved = response.data ??
-          InventarioResponseModel(
-            invtId: previousRecord?.invtId,
-            prodId: productId,
-            sucuId: sucursalId,
-            invtCantidad: cantidad,
-            invtFecha: DateTime.now().toIso8601String(),
-            invtOrigen: previousRecord?.invtOrigen ?? 'CONTEO_FISICO',
-            invtCantidadEsperada: previousRecord?.invtCantidadEsperada,
-            invtDiferencia: previousRecord?.invtCantidadEsperada == null
-                ? null
-                : cantidad - previousRecord!.invtCantidadEsperada!,
-          );
+      final response = await _apiClient.post<InventarioResponseModel>(
+        '/api/v1/inventario',
+        payload,
+        (json) => InventarioResponseModel.fromJson(
+          Map<String, dynamic>.from(json as Map),
+        ),
+      );
+      final saved = response.data;
+      if (saved == null || saved.invtId == null) {
+        final saving = {...state.guardandoProductos}..remove(productId);
+        state = state.copyWith(
+          guardandoProductos: saving,
+          failure: const ValidationFailure(
+            'No se confirmó el nuevo conteo. Actualiza la lista antes de reintentar.',
+          ),
+        );
+        return false;
+      }
 
       final updatedRecords = <int, InventarioResponseModel>{
         ...state.registrosHoy,
