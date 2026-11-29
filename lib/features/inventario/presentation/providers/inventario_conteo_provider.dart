@@ -20,6 +20,8 @@ class InventarioConteoState {
     this.failure,
     this.sucursalId,
     this.actualizadoEn,
+    this.reinicioId = 0,
+    this.corteReinicio = 0,
   });
 
   final List<ProductosResponseModel> productos;
@@ -32,6 +34,8 @@ class InventarioConteoState {
   final Failure? failure;
   final int? sucursalId;
   final DateTime? actualizadoEn;
+  final int reinicioId;
+  final int corteReinicio;
 
   InventarioConteoState copyWith({
     List<ProductosResponseModel>? productos,
@@ -45,6 +49,8 @@ class InventarioConteoState {
     bool clearFailure = false,
     int? sucursalId,
     DateTime? actualizadoEn,
+    int? reinicioId,
+    int? corteReinicio,
   }) {
     return InventarioConteoState(
       productos: productos ?? this.productos,
@@ -57,6 +63,8 @@ class InventarioConteoState {
       failure: clearFailure ? null : (failure ?? this.failure),
       sucursalId: sucursalId ?? this.sucursalId,
       actualizadoEn: actualizadoEn ?? this.actualizadoEn,
+      reinicioId: reinicioId ?? this.reinicioId,
+      corteReinicio: corteReinicio ?? this.corteReinicio,
     );
   }
 }
@@ -100,7 +108,9 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
       final registros = await _loadInventoryRecords(selectedSucursalId);
       final estadosConciliacion =
           await _loadReconciliationStatuses(selectedSucursalId);
-      final registrosHoy = _latestRecordsToday(registros);
+      final reinicio = await _loadReinicio(selectedSucursalId);
+      final corte = reinicio.$2;
+      final registrosHoy = _latestRecordsToday(registros.where((r) => (r.invtId ?? 0) > corte).toList());
       final ultimosConteos = _latestPhysicalCounts(registros);
       // Solo el stock real del catálogo determina la diferencia vigente.
       // La cantidad esperada histórica puede corresponder al momento previo
@@ -112,7 +122,8 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
       };
       final conteosPendientes = <int, InventarioResponseModel>{
         for (final entry in ultimosConteos.entries)
-          if (entry.value.invtOrigen == 'CONTEO_FISICO' &&
+          if ((entry.value.invtId ?? 0) > corte &&
+              entry.value.invtOrigen == 'CONTEO_FISICO' &&
               stockActual.containsKey(entry.key) &&
               ((entry.value.invtCantidad ?? 0) -
                       stockActual[entry.key]!).abs() > 0.0001 &&
@@ -129,6 +140,8 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
         ultimoConteoEn: ultimoConteoEn,
         sucursalId: selectedSucursalId,
         actualizadoEn: DateTime.now(),
+        reinicioId: reinicio.$1,
+        corteReinicio: corte,
       );
     } catch (error) {
       state = state.copyWith(
@@ -138,14 +151,48 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
     }
   }
 
+  Future<(int, int)> _loadReinicio(int sucursalId) async {
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '/api/v1/inventario/sucursal/$sucursalId/reinicio-conteo',
+      (json) => Map<String, dynamic>.from(json as Map),
+    );
+    final data = response.data;
+    if (data == null) throw StateError('No se pudo consultar la jornada de conteo.');
+    return ((data['reinicio_id'] as num).toInt(), (data['ultimo_conteo_id'] as num).toInt());
+  }
+
+  Future<bool> iniciarNuevoConteo() async {
+    final sucursalId = state.sucursalId;
+    if (sucursalId == null || state.loading || state.guardandoProductos.isNotEmpty) return false;
+    final esperado = state.reinicioId;
+    state = state.copyWith(loading: true, clearFailure: true);
+    try {
+      await _apiClient.post<Object?>(
+        '/api/v1/inventario/sucursal/$sucursalId/reinicio-conteo?reinicioEsperado=$esperado',
+        <String, dynamic>{},
+        (json) => json,
+      );
+      await load(sucursalId: sucursalId);
+      return state.failure == null;
+    } catch (error) {
+      state = state.copyWith(loading: false, failure: ErrorMapper.map(error));
+      return false;
+    }
+  }
+
   Future<bool> registrarConteo({
     required ProductosResponseModel producto,
     required double cantidad,
+    int? reinicioEsperado,
   }) async {
     final productId = producto.prodId;
     final sucursalId = state.sucursalId ?? producto.sucuId;
     if (productId == null || sucursalId == null || !cantidad.isFinite || cantidad < 0) return false;
-    if (state.guardandoProductos.contains(productId)) return false;
+    if (state.loading || state.guardandoProductos.contains(productId)) return false;
+    if (reinicioEsperado != null && reinicioEsperado != state.reinicioId) {
+      state = state.copyWith(failure: const ValidationFailure('Se inició un nuevo conteo. Actualiza la lista.'));
+      return false;
+    }
 
     if (producto.sucuId != null && producto.sucuId != sucursalId) {
       state = state.copyWith(
@@ -168,6 +215,7 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
         'prodId': productId,
         'sucuId': sucursalId,
         'invtCantidad': cantidad,
+        'reinicioId': reinicioEsperado ?? state.reinicioId,
         'invtFecha': DateTime.now().toIso8601String(),
       };
       final response = await _apiClient.post<InventarioResponseModel>(
