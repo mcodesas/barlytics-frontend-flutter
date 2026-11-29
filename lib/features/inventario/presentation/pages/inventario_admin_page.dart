@@ -668,7 +668,7 @@ class _InventarioAdminPageState extends ConsumerState<InventarioAdminPage> {
 
   Future<void> _reviewReconciliation(_InventoryCountDay day) async {
     final candidates =
-        day.rows.where((row) => row.reconciliable).toList(growable: false);
+        day.latestProductRows.where((row) => row.confirmable).toList(growable: false);
     if (candidates.isEmpty) return;
 
     if (!mounted) return;
@@ -722,7 +722,7 @@ class _InventarioAdminPageState extends ConsumerState<InventarioAdminPage> {
       if (!mounted) return;
       if (failures.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$completed diferencia(s) conciliada(s).')),
+          SnackBar(content: Text('$completed producto(s) confirmado(s).')),
         );
       } else {
         await showDialog<void>(
@@ -986,7 +986,7 @@ class _InventarioAdminPageState extends ConsumerState<InventarioAdminPage> {
                               onExportExcel: !_loading && !_exportingExcel
                                   ? () => _exportExcel(onlyDay: days[index].date)
                                   : null,
-                              onReview: days[index].reconciliableCount == 0 ||
+                              onReview: days[index].confirmableCount == 0 ||
                                       _loading
                                   ? null
                                   : () => _reviewReconciliation(days[index]),
@@ -1124,6 +1124,12 @@ class _InventoryAuditRow {
       (status == 'PENDIENTE' || status == 'ANULADO') &&
       latestCount;
 
+  // Una coincidencia aún abierta se confirma explícitamente con delta cero.
+  // No reabrir un conteo cerrado ni un registro histórico.
+  bool get confirmable => reconciliable ||
+      (status == 'CUADRA' && latestCount && usesCurrentStock &&
+          hasCurrentSystemStock && !hasDifference);
+
   factory _InventoryAuditRow.fromJson(Map<String, dynamic> json) {
     final persistedStatus = json['estado']?.toString() ?? 'CUADRA';
     final latest = json['es_ultimo_conteo'] == true ||
@@ -1132,6 +1138,9 @@ class _InventoryAuditRow {
         json['stock_actual_disponible']?.toString() == 'true';
     final balance = InventoryAdminBalance.resolve(
       historicalExpected: _num(json['esperado_historico'] ?? json['esperado']),
+      resolvedExpected: json['esperado'] == null ? null : _num(json['esperado']),
+      referenceClosed: json['referencia_cerrada'] == true ||
+          json['referencia_cerrada']?.toString() == 'true',
       counted: _num(json['contado']),
       currentStock: _num(json['delta_pos_posterior'] != null
           ? json['esperado'] : json['stock_actual_sistema']),
@@ -1244,6 +1253,8 @@ class _InventoryCountDay {
       latestProductRows.where((row) => row.reconciliable).length;
   int get reconciliableCount =>
       latestProductRows.where((row) => row.reconciliable).length;
+  int get confirmableCount =>
+      latestProductRows.where((row) => row.confirmable).length;
   int get syncedCount =>
       latestProductRows.where((row) => row.status == 'SINCRONIZADO').length;
   int get exactCount =>
@@ -1387,7 +1398,7 @@ class _ReconcileDialogState extends State<_ReconcileDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Selecciona únicamente lo que realmente quieres ajustar.',
+                      'Confirma los productos contados. Los que cuadran se cierran sin movimientos.',
                       style: TextStyle(
                         color: palette.textSecondary,
                         fontWeight: FontWeight.w600,
@@ -1641,7 +1652,7 @@ class _ReconcileDialogState extends State<_ReconcileDialog> {
               label: Text(
                 mobile
                     ? 'Confirmar ${_selected.length}'
-                    : 'Confirmar ${_selected.length} ajuste(s)',
+                    : 'Confirmar ${_selected.length} producto(s)',
               ),
             ),
         ],
@@ -1939,7 +1950,7 @@ class _ReconcileProductCard extends StatelessWidget {
                           ),
                         ],
                         _MiniAuditChip(
-                          label: missing ? 'Faltan' : 'Sobran',
+                          label: !row.hasDifference ? 'Cuadra' : (missing ? 'Faltan' : 'Sobran'),
                           value: _qty(row.difference.abs()),
                           color: tone,
                           palette: palette,
@@ -4126,8 +4137,8 @@ class _CountDayCardState extends State<_CountDayCard> {
                 icon: const Icon(Icons.rule_rounded, size: 17),
                 label: Text(
                   compact
-                      ? 'Revisar diferencias (${day.reconciliableCount})'
-                      : 'Revisar ${day.reconciliableCount} diferencia(s)',
+                      ? 'Confirmar conteo (${day.confirmableCount})'
+                      : 'Confirmar ${day.confirmableCount} producto(s)',
                 ),
               );
 
