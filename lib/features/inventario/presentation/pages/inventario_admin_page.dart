@@ -697,28 +697,50 @@ class _InventarioAdminPageState extends ConsumerState<InventarioAdminPage> {
     setState(() => _loading = true);
     try {
       final api = ref.read(apiClientProvider);
+      final failures = <String>[];
+      var completed = 0;
       for (final id in result.ids) {
-        await api.post<Object?>(
-          '${ApiPaths.inventario}/sincronizar-conteo',
-          {
-            'invtId': id,
-            'motivo': result.reason,
-            'observacion': result.observation,
-          },
-          (json) => json,
-        );
+        final row = candidates.firstWhere((item) => item.countId == id);
+        try {
+          await api.post<Object?>(
+            '${ApiPaths.inventario}/sincronizar-conteo',
+            {
+              'invtId': id,
+              'motivo': result.reason,
+              'observacion': result.observation,
+              'ajusteEsperado': double.parse(row.difference.toStringAsFixed(2)),
+            },
+            (json) => json,
+          );
+          completed++;
+        } catch (error) {
+          failures.add('${row.product}: ${ErrorMapper.map(error).message}');
+        }
       }
 
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${result.ids.length} diferencia(s) conciliada(s). '
-            'Los movimientos quedaron auditados.',
+      if (failures.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$completed diferencia(s) conciliada(s).')),
+        );
+      } else {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text('$completed conciliadas · ${failures.length} pendientes'),
+            content: SingleChildScrollView(
+              child: Text(failures.join('\n\n')),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cerrar'),
+              ),
+            ],
           ),
-        ),
-      );
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _loading = false);
@@ -1111,7 +1133,8 @@ class _InventoryAuditRow {
     final balance = InventoryAdminBalance.resolve(
       historicalExpected: _num(json['esperado_historico'] ?? json['esperado']),
       counted: _num(json['contado']),
-      currentStock: _num(json['stock_actual_sistema']),
+      currentStock: _num(json['delta_pos_posterior'] != null
+          ? json['esperado'] : json['stock_actual_sistema']),
       hasCurrentStock: available,
       latestCount: latest,
       persistedStatus: persistedStatus,
@@ -1886,7 +1909,10 @@ class _ReconcileProductCard extends StatelessWidget {
                       runSpacing: 6,
                       children: [
                         _MiniAuditChip(
-                          label: row.usesCurrentStock ? 'Stock actual' : 'Esperado histórico',
+                          label: row.usesCurrentStock
+                              ? ((row.expected - row.currentSystemStock).abs() > .0001
+                                  ? 'Base sin ventas posteriores' : 'Stock actual')
+                              : 'Esperado histórico',
                           value: _qty(row.expected),
                           color: palette.secondary,
                           palette: palette,
@@ -1897,6 +1923,21 @@ class _ReconcileProductCard extends StatelessWidget {
                           color: palette.accent,
                           palette: palette,
                         ),
+                        if (row.usesCurrentStock &&
+                            (row.expected - row.currentSystemStock).abs() > .0001) ...[
+                          _MiniAuditChip(
+                            label: 'Stock actual',
+                            value: _qty(row.currentSystemStock),
+                            color: palette.secondary,
+                            palette: palette,
+                          ),
+                          _MiniAuditChip(
+                            label: 'Objetivo tras ventas',
+                            value: _qty(row.currentSystemStock + row.difference),
+                            color: palette.success,
+                            palette: palette,
+                          ),
+                        ],
                         _MiniAuditChip(
                           label: missing ? 'Faltan' : 'Sobran',
                           value: _qty(row.difference.abs()),
@@ -3152,6 +3193,8 @@ class _DayDifferenceProductCard extends StatelessWidget {
                 row.usesCurrentStock ? 'Stock base actual' : 'Base histórica',
                 _qty(row.expected), color: palette.secondary),
               _detail('Físico contado', _qty(row.counted)),
+              if (row.usesCurrentStock && (row.expected - row.currentSystemStock).abs() > .0001)
+                _detail('Stock objetivo tras ventas', _qty(row.currentSystemStock + row.difference)),
               _detail('Diferencia', _signedQty(row.difference), color: color),
               _detail('Stock actual de Productos',
                   row.hasCurrentSystemStock
@@ -4525,7 +4568,10 @@ class _ProductAuditRow extends StatelessWidget {
             runSpacing: 7,
             children: [
               _AuditValue(
-                label: row.usesCurrentStock ? 'Stock actual' : 'Esperado histórico',
+                label: row.usesCurrentStock
+                              ? ((row.expected - row.currentSystemStock).abs() > .0001
+                                  ? 'Base sin ventas posteriores' : 'Stock actual')
+                              : 'Esperado histórico',
                 value: _qty(row.expected),
                 palette: palette,
               ),
