@@ -214,6 +214,23 @@ class _InventarioListPageState extends ConsumerState<InventarioListPage> {
                       constraints: const BoxConstraints(maxWidth: 1120),
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                        child: OutlinedButton.icon(
+                          onPressed: loading || state.guardandoProductos.isNotEmpty || total == 0
+                              ? null : _startNewCount,
+                          icon: const Icon(Icons.restart_alt_rounded),
+                          label: const Text('Iniciar nuevo conteo completo'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (canAdministerInventory)
+                SliverToBoxAdapter(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1120),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                         child: _InventoryReconcileBanner(
                           palette: palette,
                           differences: state.conteosPendientes.length,
@@ -294,7 +311,7 @@ class _InventarioListPageState extends ConsumerState<InventarioListPage> {
                                 palette: palette,
                                 saving: saving,
                                 justCompleted: justCompleted,
-                                onCount: saving
+                                onCount: saving || loading
                                     ? null
                                     : () => _openCountSheet(
                                           context,
@@ -316,6 +333,43 @@ class _InventarioListPageState extends ConsumerState<InventarioListPage> {
     );
   }
 
+  Future<void> _startNewCount() async {
+    final before = ref.read(inventarioConteoProvider);
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Iniciar nuevo conteo completo'),
+        content: Text('Los ${before.productos.length} productos de esta sucursal '
+            'volverán a estar pendientes. El historial y el stock actual, '
+            'incluidos los ajustes anteriores, se conservarán. '
+            'Las diferencias pendientes del conteo anterior dejarán de ser conciliables.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Iniciar nuevo conteo')),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    final current = ref.read(inventarioConteoProvider);
+    if (current.sucursalId != before.sucursalId || current.reinicioId != before.reinicioId) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('La sucursal o jornada cambió. Vuelve a confirmar.')));
+      return;
+    }
+    final ok = await ref.read(inventarioConteoProvider.notifier).iniciarNuevoConteo();
+    if (!mounted) return;
+    if (ok) {
+      _searchController.clear();
+      setState(() {
+        _filter = _ConteoFilter.pendientes;
+        _justCompleted.clear();
+      });
+    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+      ok ? 'Nuevo conteo iniciado. Todos los productos están pendientes.'
+          : ref.read(inventarioConteoProvider).failure?.message ?? 'No se pudo confirmar el reinicio. Actualiza el inventario.',
+    )));
+  }
+
   Future<void> _refreshInventory() async {
     await ref.read(branchScopeProvider.notifier).load();
     if (!mounted) return;
@@ -327,7 +381,7 @@ class _InventarioListPageState extends ConsumerState<InventarioListPage> {
     if (branchId == null || branchId == currentBranchId) return;
 
     final inventoryState = ref.read(inventarioConteoProvider);
-    if (inventoryState.guardandoProductos.isNotEmpty) {
+    if (inventoryState.loading || inventoryState.guardandoProductos.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -396,7 +450,7 @@ class _InventarioListPageState extends ConsumerState<InventarioListPage> {
     if (quantity == null || !mounted) return;
     final ok = await ref
         .read(inventarioConteoProvider.notifier)
-        .registrarConteo(producto: currentProduct, cantidad: quantity);
+        .registrarConteo(producto: currentProduct, cantidad: quantity, reinicioEsperado: refreshed.reinicioId);
     if (!mounted) return;
 
     if (!ok) {
@@ -661,7 +715,7 @@ class _InventoryProgressHeader extends StatelessWidget {
                       children: [
                         Text(
                           pending == 0 && completed > 0
-                              ? 'Conteo físico completado hoy'
+                              ? 'Conteo físico completado'
                               : completed > 0
                                   ? 'Conteo físico en curso'
                                   : 'Conteo físico de inventario',
@@ -676,7 +730,7 @@ class _InventoryProgressHeader extends StatelessWidget {
                           completed == 0
                               ? 'Realízalo cuando corresponda a tu operación: diario, semanal, quincenal o mensual. ${_lastCountText(lastCountAt)}'
                               : pending == 0
-                                  ? 'Todos los productos de ${_branchLabel(branchName)} quedaron registrados hoy. ${_lastCountText(lastCountAt)}'
+                                  ? 'Todos los productos de ${_branchLabel(branchName)} quedaron registrados en esta jornada. ${_lastCountText(lastCountAt)}'
                                   : 'Jornada de conteo en curso en ${_branchLabel(branchName)}. Puedes continuar después sin perder el último conteo registrado.',
                           style: TextStyle(
                             color: palette.textSecondary,
@@ -716,7 +770,7 @@ class _InventoryProgressHeader extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                '$completed de $total productos contados hoy${lastUpdated == null ? '' : ' · Actualizado ${_formatTime(lastUpdated!)}'}',
+                '$completed de $total productos contados en esta jornada${lastUpdated == null ? '' : ' · Actualizado ${_formatTime(lastUpdated!)}'}',
                 style: TextStyle(
                   color: palette.textSecondary,
                   fontWeight: FontWeight.w700,
@@ -733,14 +787,14 @@ class _InventoryProgressHeader extends StatelessWidget {
               _MiniCounter(
                 palette: palette,
                 icon: Icons.pending_actions_rounded,
-                label: 'Sin contar hoy',
+                label: 'Pendientes',
                 value: '$pending',
                 color: palette.warning,
               ),
               _MiniCounter(
                 palette: palette,
                 icon: Icons.check_circle_rounded,
-                label: 'Contados hoy',
+                label: 'Contados en esta jornada',
                 value: '$completed',
                 color: palette.success,
               ),

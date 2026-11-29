@@ -20,6 +20,9 @@ void main() {
       'invtOrigen': 'CONTEO_FISICO',
     };
     var nextId = 101;
+    var reinicioId = 0;
+    var corte = 0;
+    final records = <Map<String, dynamic>>[old];
     dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
       Object? data;
       if (options.method == 'GET' && options.path.endsWith('/productos/page')) {
@@ -31,19 +34,28 @@ void main() {
         };
       } else if (options.method == 'GET' &&
           options.path.endsWith('/inventario/sucursal/7')) {
-        data = [old];
+        data = records;
       } else if (options.method == 'GET' &&
           options.path.endsWith('/inventario/administracion')) {
         data = [{'conteo_id': 100, 'estado': 'SINCRONIZADO'}];
+      } else if (options.path.contains('/reinicio-conteo')) {
+        if (options.method == 'POST') {
+          reinicioId++;
+          corte = nextId - 1;
+        }
+        data = {'reinicio_id': reinicioId, 'ultimo_conteo_id': corte};
       } else if (options.method == 'POST' && options.path == '/api/v1/inventario') {
         methods.add(options.method);
         final body = Map<String, dynamic>.from(options.data as Map);
-        data = {
+        expect(body['reinicioId'], reinicioId);
+        final nuevo = <String, dynamic>{
           ...body,
           'invtId': nextId++,
           'invtOrigen': 'CONTEO_FISICO',
           'invtCantidadEsperada': 29,
         };
+        records.add(nuevo);
+        data = nuevo;
       } else {
         methods.add(options.method);
         handler.reject(DioException(requestOptions: options));
@@ -83,5 +95,18 @@ void main() {
     expect(latest.productos.single.inventarioActual, 29);
     expect(old['invtCantidad'], 3);
     expect(methods, ['POST', 'POST']);
+    expect(await notifier.iniciarNuevoConteo(), isTrue);
+    expect(latest.reinicioId, 1);
+    expect(latest.corteReinicio, 102);
+    expect(latest.registrosHoy, isEmpty);
+    expect(latest.conteosPendientes, isEmpty);
+    expect(latest.ultimosConteos[5]?.invtId, 102);
+    expect(latest.productos.single.inventarioActual, 29);
+    await notifier.load();
+    expect(latest.registrosHoy, isEmpty);
+    expect(await notifier.registrarConteo(producto: product, cantidad: 29, reinicioEsperado: 0), isFalse);
+    expect(await notifier.registrarConteo(producto: product, cantidad: 29), isTrue);
+    expect(latest.registrosHoy[5]?.invtId, 103);
+    expect(records.length, 4);
   });
 }
