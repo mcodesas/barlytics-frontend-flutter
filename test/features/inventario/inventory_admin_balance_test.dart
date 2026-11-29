@@ -9,8 +9,12 @@ InventoryAdminBalance balance({
   bool available = true,
   String status = 'PENDIENTE',
   double cost = 2317,
+  double? resolvedExpected,
+  bool referenceClosed = false,
 }) => InventoryAdminBalance.resolve(
       historicalExpected: historical,
+      resolvedExpected: resolvedExpected,
+      referenceClosed: referenceClosed,
       counted: counted,
       currentStock: stock,
       hasCurrentStock: available,
@@ -25,6 +29,32 @@ InventoryAdminBalance balance({
     );
 
 void main() {
+  test('Una recepción posterior no reabre el producto cuadrado al cierre', () {
+    final actual = balance(historical: 50, counted: 50, stock: 80,
+        status: 'CUADRA', referenceClosed: true, resolvedExpected: 50);
+    expect(actual.expected, 50);
+    expect(actual.difference, 0);
+    expect(actual.status, 'CUADRA');
+    expect(actual.usesCurrentStock, isFalse);
+  });
+
+  test('La referencia cerrada puede diferir del esperado inicial', () {
+    final actual = balance(historical: 62, counted: 92, stock: 122,
+        status: 'CUADRA', referenceClosed: true, resolvedExpected: 92);
+    expect(actual.expected, 92);
+    expect(actual.historicalExpected, 62);
+    expect(actual.difference, 0);
+    expect(actual.usesCurrentStock, isFalse);
+  });
+
+  test('La referencia de conciliación confirmada conserva el delta real', () {
+    final actual = balance(historical: 122, counted: 92, stock: 130,
+        status: 'SINCRONIZADO', resolvedExpected: 92);
+    expect(actual.difference, 0);
+    expect(actual.expected, 92);
+    expect(actual.historicalExpected, 122);
+  });
+
   test('Águila Light: 122 guardado no crea faltante cuando stock y físico son 92', () {
     final actual = balance(historical: 122, counted: 92, stock: 92);
     expect(actual.expected, 92);

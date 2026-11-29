@@ -31,6 +31,8 @@ class InventoryAdminBalance {
 
   factory InventoryAdminBalance.resolve({
     required double historicalExpected,
+    double? resolvedExpected,
+    bool referenceClosed = false,
     required double counted,
     required double currentStock,
     required bool hasCurrentStock,
@@ -45,12 +47,12 @@ class InventoryAdminBalance {
   }) {
     // No reescribir la fotografía histórica: si ya fue sincronizada,
     // una venta posterior no debe mostrar un faltante ficticio del pasado.
-    final live = latestCount &&
+    final live = !referenceClosed && latestCount &&
         hasCurrentStock &&
         (persistedStatus == 'PENDIENTE' ||
             persistedStatus == 'CUADRA' ||
             persistedStatus == 'ANULADO');
-    final expected = live ? currentStock : historicalExpected;
+    final expected = live ? currentStock : (resolvedExpected ?? historicalExpected);
     final difference = counted - expected;
     final status = live
         ? (persistedStatus == 'ANULADO'
