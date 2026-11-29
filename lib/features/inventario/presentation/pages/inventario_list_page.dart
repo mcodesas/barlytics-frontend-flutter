@@ -1229,7 +1229,7 @@ class _InventoryProductRow extends StatelessWidget {
                         ),
                       ),
                       icon: const Icon(Icons.refresh_rounded, size: 17),
-                      label: const Text('Recontar'),
+                      label: const Text('Volver a contar'),
                     ),
                   ],
                 )
@@ -1248,7 +1248,7 @@ class _InventoryProductRow extends StatelessWidget {
                   ),
                   icon: const Icon(Icons.fact_check_rounded, size: 18),
                   label: Text(
-                    lastCount == null ? 'Registrar conteo' : 'Nuevo conteo',
+                    lastCount == null ? 'Registrar conteo' : 'Nuevo conteo físico',
                     style: const TextStyle(fontWeight: FontWeight.w900),
                   ),
                 );
@@ -1410,11 +1410,9 @@ class _InventoryCountSheetState extends State<_InventoryCountSheet> {
   @override
   void initState() {
     super.initState();
-    final previous = widget.previousRecord?.invtCantidad;
-    _controller = TextEditingController(
-      text: previous == null ? '' : _formatQuantity(previous),
-    );
-    _value = previous;
+    // Un reconteo empieza vacío; no aceptar por defecto una observación vieja.
+    _controller = TextEditingController();
+    _value = null;
   }
 
   @override
@@ -1658,7 +1656,7 @@ class _InventoryCountSheetState extends State<_InventoryCountSheet> {
                                   label: Text(
                                     widget.previousRecord == null
                                         ? 'Confirmar conteo'
-                                        : 'Actualizar conteo',
+                                        : 'Guardar nuevo conteo',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w900,
                                     ),
