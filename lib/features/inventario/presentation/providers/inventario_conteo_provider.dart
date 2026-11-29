@@ -77,8 +77,10 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
 
   final ApiClient _apiClient;
   final int? _initialSucursalId;
+  int _loadGeneration = 0;
 
   Future<void> load({int? sucursalId}) async {
+    final generation = ++_loadGeneration;
     final selectedSucursalId =
         sucursalId ?? state.sucursalId ?? _initialSucursalId;
 
@@ -131,6 +133,7 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
             entry.key: entry.value,
       };
       final ultimoConteoEn = _latestCountDate(ultimosConteos.values);
+      if (!mounted || generation != _loadGeneration) return;
 
       state = InventarioConteoState(
         productos: productos,
@@ -144,6 +147,7 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
         corteReinicio: corte,
       );
     } catch (error) {
+      if (!mounted || generation != _loadGeneration) return;
       state = state.copyWith(
         loading: false,
         failure: ErrorMapper.map(error),
@@ -168,14 +172,16 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
     state = state.copyWith(loading: true, clearFailure: true);
     try {
       await _apiClient.post<Object?>(
-        '/api/v1/inventario/sucursal/$sucursalId/reinicio-conteo?reinicioEsperado=$esperado',
+        '/api/v1/inventario/sucursal/$sucursalId/reinicio-conteo',
         <String, dynamic>{},
         (json) => json,
+        queryParameters: {'reinicioEsperado': esperado},
       );
+      if (!mounted) return false;
       await load(sucursalId: sucursalId);
-      return state.failure == null;
+      return mounted && state.failure == null;
     } catch (error) {
-      state = state.copyWith(loading: false, failure: ErrorMapper.map(error));
+      if (mounted) state = state.copyWith(loading: false, failure: ErrorMapper.map(error));
       return false;
     }
   }
