@@ -61,24 +61,26 @@ void main() {
       dio.close();
     });
     final loaded = Completer<void>();
+    late InventarioConteoState latest;
     final remove = notifier.addListener((state) {
+      latest = state;
       if (!state.loading && state.productos.isNotEmpty && !loaded.isCompleted) {
         loaded.complete();
       }
     });
     await loaded.future.timeout(const Duration(seconds: 5));
-    remove();
-    final product = notifier.state.productos.single;
-    expect(notifier.state.registrosHoy[5]?.invtId, 100);
+    addTearDown(remove);
+    final product = latest.productos.single;
+    expect(latest.registrosHoy[5]?.invtId, 100);
     expect(await notifier.registrarConteo(producto: product, cantidad: 29), isTrue);
-    expect(notifier.state.registrosHoy[5]?.invtId, 101);
-    expect(notifier.state.registrosHoy[5]?.invtCantidadEsperada, 29);
-    expect(notifier.state.conteosPendientes, isEmpty);
+    expect(latest.registrosHoy[5]?.invtId, 101);
+    expect(latest.registrosHoy[5]?.invtCantidadEsperada, 29);
+    expect(latest.conteosPendientes, isEmpty);
     expect(await notifier.registrarConteo(producto: product, cantidad: 28), isTrue);
-    expect(notifier.state.registrosHoy[5]?.invtId, 102);
-    expect(notifier.state.ultimosConteos[5]?.invtId, 102);
-    expect(notifier.state.conteosPendientes[5]?.invtId, 102);
-    expect(notifier.state.productos.single.inventarioActual, 29);
+    expect(latest.registrosHoy[5]?.invtId, 102);
+    expect(latest.ultimosConteos[5]?.invtId, 102);
+    expect(latest.conteosPendientes[5]?.invtId, 102);
+    expect(latest.productos.single.inventarioActual, 29);
     expect(old['invtCantidad'], 3);
     expect(methods, ['POST', 'POST']);
   });
