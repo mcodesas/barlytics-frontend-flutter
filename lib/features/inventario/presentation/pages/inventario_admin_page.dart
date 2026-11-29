@@ -1251,8 +1251,6 @@ class _InventoryCountDay {
       latestProductRows.where((row) => row.hasDifference).length;
   int get pendingCount =>
       latestProductRows.where((row) => row.reconciliable).length;
-  int get reconciliableCount =>
-      latestProductRows.where((row) => row.reconciliable).length;
   int get confirmableCount =>
       latestProductRows.where((row) => row.confirmable).length;
   int get syncedCount =>
@@ -1510,10 +1508,10 @@ class _ReconcileDialogState extends State<_ReconcileDialog> {
                 const SizedBox(width: 9),
                 Expanded(
                   child: Text(
-                    'Se aplicará lo contado como nuevo stock en cada producto '
-                    'seleccionado. Cuando coincida, no se generará ningún '
-                    'movimiento. Si hubo ventas o compras posteriores, '
-                    'se pedirá reconfirmar el conteo antes de ajustarlo.',
+                    'Se aplicará solo la diferencia confirmada, conservando las ventas '
+                    'posteriores verificadas. Los productos que cuadran se cierran '
+                    'sin movimientos. Si hay compras u otros movimientos ambiguos, '
+                    'se solicitará revisar el conteo.',
                     style: TextStyle(
                       color: palette.textPrimary,
                       fontWeight: FontWeight.w600,
@@ -1718,7 +1716,7 @@ class _ReconcileDialogHeader extends StatelessWidget {
               children: [
                 Text(
                   step == 0
-                      ? 'Revisar diferencias'
+                      ? 'Confirmar conteo'
                       : 'Sustentar conciliación',
                   style: TextStyle(
                     color: palette.textPrimary,
