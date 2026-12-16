@@ -32,6 +32,7 @@ class ProductosSetupTools extends ConsumerStatefulWidget {
 
 class _ProductosSetupToolsState extends ConsumerState<ProductosSetupTools> {
   bool _busy = false;
+  bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +50,10 @@ class _ProductosSetupToolsState extends ConsumerState<ProductosSetupTools> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Row(
               children: [
                 Container(
                   width: 42,
@@ -75,7 +79,9 @@ class _ProductosSetupToolsState extends ConsumerState<ProductosSetupTools> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Selecciona productos del catálogo maestro de BarLytics, cópialos desde otra sucursal o carga los que faltan usando Excel.',
+                        _expanded
+                            ? 'Selecciona productos del catálogo maestro de BarLytics, cópialos desde otra sucursal o carga los que faltan usando Excel.'
+                            : 'Importar, exportar y copiar productos',
                         style: TextStyle(
                           color: palette.textSecondary,
                           fontSize: 12.5,
@@ -85,8 +91,12 @@ class _ProductosSetupToolsState extends ConsumerState<ProductosSetupTools> {
                     ],
                   ),
                 ),
+                Icon(_expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                    color: palette.secondary),
               ],
             ),
+            ),
+            if (_expanded) ...[
             const SizedBox(height: 14),
             Wrap(
               spacing: 9,
@@ -120,6 +130,7 @@ class _ProductosSetupToolsState extends ConsumerState<ProductosSetupTools> {
                   ),
               ],
             ),
+            ],
             if (_busy) ...[
               const SizedBox(height: 10),
               const LinearProgressIndicator(),

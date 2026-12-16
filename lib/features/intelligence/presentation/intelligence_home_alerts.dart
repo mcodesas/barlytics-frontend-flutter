@@ -31,12 +31,8 @@ class IntelligenceHomeAlerts extends ConsumerWidget {
         if (showBusiness)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: palette.cardBorder),
-            ),
+            padding: const EdgeInsets.all(12),
+            decoration: palette.panelDecoration(baseRadius: 22, tint: palette.secondary, elevated: false),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -49,14 +45,14 @@ class IntelligenceHomeAlerts extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('Alertas inteligentes', style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w900, fontSize: 18)),
-                          Text('MCode Intelligence · Inventario y operación de tu negocio', style: TextStyle(color: palette.textSecondary, fontSize: 12)),
+                          Text('Resumen de inventario y operación', style: TextStyle(color: palette.textSecondary, fontSize: 12)),
                         ],
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                IntelligenceAlertsCard(key: ValueKey('alerts-$branch'), branch: branch, initiallyExpanded: true, compact: true),
+                IntelligenceAlertsCard(key: ValueKey('alerts-$branch'), branch: branch, initiallyExpanded: false, compact: true),
               ],
             ),
           ),

@@ -201,7 +201,7 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
       ref.read(authControllerProvider.notifier).refreshAssignedRoles();
       // Las asignaciones de sucursales también cambian independientemente
       // de los roles. Nunca reutilizar una lista que quedó obsoleta.
-      ref.read(branchScopeProvider.notifier).load();
+      ref.read(branchScopeProvider.notifier).load(silent: true);
     });
     // Las sesiones que quedan abiertas también deben enterarse del vencimiento.
     _subscriptionRefreshTimer = Timer.periodic(const Duration(hours: 1), (_) {

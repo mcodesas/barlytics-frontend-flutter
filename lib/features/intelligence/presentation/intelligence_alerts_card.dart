@@ -38,7 +38,7 @@ class _IntelligenceAlertsCardState extends ConsumerState<IntelligenceAlertsCard>
   void initState(){
     super.initState();WidgetsBinding.instance.addObserver(this);
     expanded=widget.initiallyExpanded;
-    WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&expanded)_load(finance:true);});
+    WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&(expanded||widget.compact))_load(finance:expanded);});
     timer=Timer.periodic(const Duration(minutes:2),(_){
       if(mounted&&expanded&&foreground&&!editing&&!busy&&ModalRoute.of(context)?.isCurrent!=false)_load();
     });
@@ -51,7 +51,7 @@ class _IntelligenceAlertsCardState extends ConsumerState<IntelligenceAlertsCard>
   void reset(){
     generation++;
     if(mounted)setState((){busy=false;editing=false;loaded=false;notifyInApp=null;available={};enabled={};categories=[];expandedRules.clear();error=null;});
-    if(mounted&&expanded)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)_load(finance:true);});
+    if(mounted&&(expanded||widget.compact))WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)_load(finance:expanded);});
   }
   void readSettings(Map<String,dynamic> response){
     final settings=Map<String,dynamic>.from(response['settings'] as Map);
@@ -147,12 +147,12 @@ class _IntelligenceAlertsCardState extends ConsumerState<IntelligenceAlertsCard>
     ref.listen(branchScopeProvider,(old,next){if(old?.activeBranchId!=next.activeBranchId)reset();});
     final colors=Theme.of(context).colorScheme;
     final total=categories.fold<int>(0,(n,c)=>n+((c['findings'] as List?)?.length??0));
-    return Card(child:ExpansionTile(
+    return Card(margin:widget.compact?EdgeInsets.zero:null, elevation:widget.compact?0:null, child:ExpansionTile(
       initiallyExpanded:widget.initiallyExpanded,
-      onExpansionChanged:(open){setState(()=>expanded=open);if(open&&!loaded)_load(finance:true);},
+      onExpansionChanged:(open){setState(()=>expanded=open);if(open&&(!loaded||widget.compact))_load(finance:true);},
       leading:Icon(Icons.notifications_active_outlined,color:colors.primary),
-      title:const Text('Alertas del negocio'),
-      subtitle:Text(error!=null?'Revisión no confirmada':loaded?'$total hallazgos mostrados · Sucursal ${widget.branch}':'Monitoreo configurable por usuario'),
+      title:Text(widget.compact?'Resumen de alertas':'Alertas del negocio'),
+      subtitle:Text(error!=null?'Revisión no confirmada':loaded?(total==0?'Sin hallazgos en la revisión':'$total hallazgos · Toca para consultar'):busy?'Consultando alertas…':'Toca para consultar las alertas'),
       childrenPadding:const EdgeInsets.all(12),children:[
         if(busy)const LinearProgressIndicator(),
         if(error!=null)Text(error!,style:TextStyle(color:colors.error)),
@@ -169,21 +169,26 @@ class _IntelligenceAlertsCardState extends ConsumerState<IntelligenceAlertsCard>
           for(final c in categories)...[
             if(!widget.compact||(c['findings'] as List).isNotEmpty)...[
               const Divider(),
-              Text('${names[c['rule']]??'Alerta'} · ${(c['findings'] as List).length}',style:const TextStyle(fontWeight:FontWeight.bold)),
+              if(widget.compact)
+                ListTile(dense:true,contentPadding:EdgeInsets.zero,
+                  leading:Icon(Icons.warning_amber_rounded,color:colors.tertiary),
+                  title:Text(names[c['rule']]??'Alerta',style:const TextStyle(fontWeight:FontWeight.bold)),
+                  subtitle:Text('${(c['findings'] as List).length} hallazgos'),
+                  trailing:Icon(expandedRules.contains(c['rule'])?Icons.expand_less:Icons.expand_more),
+                  onTap:()=>setState((){final rule=c['rule'].toString();if(!expandedRules.remove(rule))expandedRules.add(rule);}),
+                )
+              else Text('${names[c['rule']]??'Alerta'} · ${(c['findings'] as List).length}',style:const TextStyle(fontWeight:FontWeight.bold)),
               if(!widget.compact)Text('Revisado: ${c['checkedAt']}'),
               if(c['partial']==true)const Text('Resultado parcial: hay más hallazgos disponibles en el módulo correspondiente.'),
               if((c['findings'] as List).isEmpty)const Text('Sin hallazgos para los límites configurados en esta revisión.'),
-              for(final item in (c['findings'] as List).whereType<Map>().take(widget.compact&&!expandedRules.contains(c['rule'])?3:100))
+              if(!widget.compact||expandedRules.contains(c['rule']))
+              for(final item in (c['findings'] as List).whereType<Map>().take(100))
                 ListTile(dense:true,contentPadding:EdgeInsets.zero,
                   leading:Icon(item['severity']=='CRITICAL'?Icons.error_outline:Icons.warning_amber_rounded,
                     color:item['severity']=='CRITICAL'?colors.error:colors.tertiary),
                   title:Text(findingTitle(c['rule'].toString(),item)),
                   subtitle:Text('${findingDetail(c['rule'].toString(),item)}\n${recommendations[c['rule']] ?? ''}')),
-              if(widget.compact&&(c['findings'] as List).length>3)
-                TextButton(onPressed:()=>setState((){
-                  final rule=c['rule'].toString();
-                  if(!expandedRules.remove(rule))expandedRules.add(rule);
-                }),child:Text(expandedRules.contains(c['rule'])?'Ver menos':'Ver todos los hallazgos (${(c['findings'] as List).length})')),
+
             ],
           ],
           const Text('Las alertas no cambian el inventario, la caja ni los pedidos. Las financieras se actualizan al abrir o pulsar Actualizar todo.'),

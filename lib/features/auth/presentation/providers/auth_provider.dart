@@ -206,7 +206,7 @@ class AuthController extends StateNotifier<AuthState> {
       businessSetupComplete: businessSetupComplete,
     );
       if (subscriptionActive && businessSetupComplete) {
-        await _ref.read(branchScopeProvider.notifier).load();
+        await _ref.read(branchScopeProvider.notifier).load(silent: true);
       }
     } catch (_) {
       // Un fallo inesperado al restaurar almacenamiento/sesión no debe dejar
