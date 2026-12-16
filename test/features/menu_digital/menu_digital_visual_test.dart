@@ -181,7 +181,9 @@ void main() {
     expect(find.byType(ChoiceChip), findsNothing);
     expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
     expect(find.text('Encuentra lo que te gusta'), findsOneWidget);
-    await tester.ensureVisible(find.byType(DropdownButtonFormField<String>));
+    await tester.scrollUntilVisible(find.byType(DropdownButtonFormField<String>), -200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
     expect(find.text('SIN ALCOHOL'), findsWidgets);
@@ -207,7 +209,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
     expect(find.text('AGUARDIENTE'), findsWidgets);
-    await tester.ensureVisible(find.byTooltip('Página siguiente'));
+    await tester.scrollUntilVisible(find.byTooltip('Página siguiente'), 250,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Página siguiente'));
     await tester.pumpAndSettle();
     expect(find.text('BEBIDA'), findsWidgets);
@@ -253,7 +257,9 @@ void main() {
     await tester.pumpAndSettle();
     final thumbnail = find.bySemanticsLabel(
         'Ampliar imagen y descripción de Producto de prueba');
-    await tester.ensureVisible(thumbnail.first);
+    await tester.scrollUntilVisible(thumbnail.first, 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(thumbnail.first);
     await tester.pumpAndSettle();
     expect(find.text('DETALLES DEL PRODUCTO'), findsOneWidget);
