@@ -1,0 +1,34 @@
+name: QA referencia main
+on:
+  push:
+    branches: ['fix/optimizacion-general-barlytics']
+    paths: ['.github/workflows/qa-referencia-main.yml']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c7aba3835037782349ffb1c13dede89151069cb0
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          channel: stable
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preparar dependencias e iconos
+        run: |
+          flutter pub get
+          python -m pip install Pillow==11.3.0
+          python scripts/branding/generate-app-icons.py --platform all
+      - name: Analisis estatico de referencia
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Pruebas completas de referencia
+        if: success() || failure()
+        run: flutter test
