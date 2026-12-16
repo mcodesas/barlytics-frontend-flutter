@@ -338,6 +338,7 @@ class _InventarioListPageState extends ConsumerState<InventarioListPage> {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('Iniciar nuevo conteo completo'),
         content: Text('Los ${before.productos.length} productos de esta sucursal '
             'volverán a estar pendientes. El historial y el stock actual, '
