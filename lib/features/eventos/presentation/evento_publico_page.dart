@@ -103,10 +103,7 @@ class _PublicState extends ConsumerState<EventoPublicoPage>{
       event?['colorPrimario']?.toString(),event?['colorFondo']?.toString(),
       event?['colorTexto']?.toString(),event?['colorTarjeta']?.toString(),
       event?['colorBorde']?.toString(),event?['colorCarta']?.toString());
-    final readable=EventPagePalette.contrast(palette.text,palette.surface)>=4.5
-      ?palette.text:(EventPagePalette.contrast(Colors.black,palette.surface)>
-        EventPagePalette.contrast(Colors.white,palette.surface)
-        ?Colors.black:Colors.white);
+    final readable=palette.onSurface;
     final shouldPay=directPayment?true:await showDialog<bool>(
       context:context,builder:(ctx)=>AlertDialog(
         scrollable: true,
