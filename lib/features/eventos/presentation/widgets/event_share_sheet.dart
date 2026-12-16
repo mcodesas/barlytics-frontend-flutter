@@ -24,8 +24,8 @@ String eventSocialPreviewUrl(Map<String,dynamic> event,String fallback,
   String rootDomain(String h)=>h.startsWith('www.')?h.substring(4):h;
   if(websiteUri!=null && websiteUri.scheme=='https' &&
      rootDomain(websiteUri.host)==rootDomain(target.host)){
-    return websiteUri.replace(path:target.path,query:target.query,
-      fragment:'').toString();
+    return target.replace(scheme:websiteUri.scheme,host:websiteUri.host,
+      port:websiteUri.port).removeFragment().toString();
   }
   return target.toString();
 }
