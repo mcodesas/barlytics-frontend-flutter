@@ -8,7 +8,7 @@ void main(){
       for(var available=1;available<=20;available++){
         final count=balancedVisibleCount(available,width);
         expect(count,lessThanOrEqualTo(available));
-        expect(count+1,isEven);
+        expect((count + 1).isEven, isTrue);
         expect(count+1,lessThanOrEqualTo(width>=600?6:4));
       }
     }

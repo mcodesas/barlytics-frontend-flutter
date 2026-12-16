@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/sucursales/data/models/sucursales_response_model.dart';
@@ -50,13 +52,18 @@ class BranchScopeNotifier extends StateNotifier<BranchScopeState> {
 
   final Ref _ref;
 
-  Future<void> load() async {
-    if (!mounted) return;
+  bool _loading = false;
+
+  Future<void> load({bool silent = false}) async {
+    if (!mounted || _loading) return;
+    _loading = true;
+    final initialActiveId = state.activeBranchId;
 
     final apiClient = _ref.read(apiClientProvider);
     final secureStorage = _ref.read(secureStorageProvider);
 
-    state = state.copyWith(loading: true, clearFailure: true);
+    final showLoading = !silent || state.activeBranchId == null;
+    if (showLoading) state = state.copyWith(loading: true, clearFailure: true);
     try {
       final response = await apiClient.get<List<SucursalesResponseModel>>(
         '/api/v1/sucursales/mis-sucursales',
@@ -76,12 +83,13 @@ class BranchScopeNotifier extends StateNotifier<BranchScopeState> {
       final storedRaw = await secureStorage.read(StorageKeys.sucursalId);
       if (!mounted) return;
 
-      final storedId = int.tryParse(storedRaw ?? '');
+      final storedId = state.activeBranchId != initialActiveId
+          ? state.activeBranchId : int.tryParse(storedRaw ?? '');
       final storedAllowed = branches.any((branch) => branch.sucuId == storedId);
       final activeId = storedAllowed ? storedId : (branches.isEmpty ? null : branches.first.sucuId);
 
       if (activeId != null) {
-        await secureStorage.write(StorageKeys.sucursalId, '$activeId');
+        if (storedRaw != '$activeId') await secureStorage.write(StorageKeys.sucursalId, '$activeId');
       } else {
         // The last branch may have been permanently deleted. Never keep a
         // stale branch identifier in storage for subsequent API requests.
@@ -89,6 +97,9 @@ class BranchScopeNotifier extends StateNotifier<BranchScopeState> {
       }
       if (!mounted) return;
 
+      if (!state.loading && state.failure == null && state.activeBranchId == activeId &&
+          jsonEncode(state.branches.map((b) => b.toJson()).toList()) ==
+              jsonEncode(branches.map((b) => b.toJson()).toList())) return;
       state = BranchScopeState(
         branches: branches,
         activeBranchId: activeId,
@@ -100,10 +111,11 @@ class BranchScopeNotifier extends StateNotifier<BranchScopeState> {
       // En ese caso no debemos leer ni escribir `state`.
       if (!mounted) return;
 
-      state = state.copyWith(
-        loading: false,
-        failure: ErrorMapper.map(error),
-      );
+      if (showLoading || state.activeBranchId == null) {
+        state = state.copyWith(loading: false, failure: ErrorMapper.map(error));
+      }
+    } finally {
+      _loading = false;
     }
   }
 

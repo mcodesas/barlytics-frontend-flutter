@@ -9,6 +9,7 @@ void main() {
   test('Recontar un producto sincronizado crea otro ID y no altera stock', () async {
     final dio = Dio(BaseOptions(baseUrl: 'https://example.invalid'));
     final methods = <String>[];
+    final reads = <String>[];
     final today = DateTime.now().toIso8601String();
     final old = <String, dynamic>{
       'invtId': 100,
@@ -25,19 +26,14 @@ void main() {
     final records = <Map<String, dynamic>>[old];
     dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
       Object? data;
-      if (options.method == 'GET' && options.path.endsWith('/productos/page')) {
-        data = {
-          'content': [
-            {'prodId': 5, 'sucuId': 7, 'inventarioActual': 29},
-          ],
-          'last': true,
-        };
-      } else if (options.method == 'GET' &&
-          options.path.endsWith('/inventario/sucursal/7')) {
-        data = records;
-      } else if (options.method == 'GET' &&
-          options.path.endsWith('/inventario/administracion')) {
-        data = [{'conteo_id': 100, 'estado': 'SINCRONIZADO'}];
+      if (options.method == 'GET') reads.add(options.path);
+      if (options.method == 'GET' &&
+          options.path.endsWith('/inventario/sucursal/7/resumen-conteo')) {
+        data = {'reinicio_id': reinicioId, 'ultimo_conteo_id': corte,
+          'productos': [{'prodId': 5, 'sucuId': 7, 'inventarioActual': 29}],
+          'stockActual': 29, 'registros': [
+            {...records.last, 'estado': records.last['invtId'] == 100 ? 'SINCRONIZADO' : 'PENDIENTE'}
+          ]};
       } else if (options.path.contains('/reinicio-conteo')) {
         if (options.method == 'POST') {
           reinicioId++;
@@ -84,6 +80,11 @@ void main() {
     addTearDown(remove);
     final product = latest.productos.single;
     expect(latest.registrosHoy[5]?.invtId, 100);
+    expect(reads, ['/api/v1/inventario/sucursal/7/resumen-conteo']);
+    reads.clear();
+    final refreshed = await notifier.refrescarProducto(product);
+    expect(refreshed?.inventarioActual, 29);
+    expect(reads, ['/api/v1/inventario/sucursal/7/resumen-conteo']);
     expect(await notifier.registrarConteo(producto: product, cantidad: 29), isTrue);
     expect(latest.registrosHoy[5]?.invtId, 101);
     expect(latest.registrosHoy[5]?.invtCantidadEsperada, 29);

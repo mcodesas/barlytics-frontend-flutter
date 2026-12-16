@@ -71,7 +71,7 @@ class _InventarioListPageState extends ConsumerState<InventarioListPage> {
     final palette = ref.watch(selectedAppPaletteProvider);
     final branchState = ref.watch(branchScopeProvider);
     final state = ref.watch(inventarioConteoProvider);
-    final loading = branchState.loading || state.loading;
+    final loading = state.loading || (branchState.loading && state.productos.isEmpty);
     final failure = branchState.failure ?? state.failure;
 
     if (loading && state.productos.isEmpty) {
@@ -338,6 +338,7 @@ class _InventarioListPageState extends ConsumerState<InventarioListPage> {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('Iniciar nuevo conteo completo'),
         content: Text('Los ${before.productos.length} productos de esta sucursal '
             'volverán a estar pendientes. El historial y el stock actual, '
@@ -409,10 +410,10 @@ class _InventarioListPageState extends ConsumerState<InventarioListPage> {
     // La sucursal pudo recibir un pedido mientras el conteo estaba abierto.
     // Actualizar el producto antes de enseñar el saldo evita reutilizar el
     // esperado histórico o un stock en caché.
-    await ref.read(inventarioConteoProvider.notifier).load();
+    final currentProduct = await ref.read(inventarioConteoProvider.notifier).refrescarProducto(product);
     if (!mounted) return;
     final refreshed = ref.read(inventarioConteoProvider);
-    if (refreshed.failure != null) {
+    if (currentProduct == null || refreshed.failure != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(
           refreshed.failure?.message ?? 'No fue posible actualizar el inventario.',
@@ -420,10 +421,6 @@ class _InventarioListPageState extends ConsumerState<InventarioListPage> {
       );
       return;
     }
-    final currentProduct = refreshed.productos.firstWhere(
-      (item) => item.prodId == product.prodId,
-      orElse: () => product,
-    );
     final currentRecord = product.prodId == null
         ? previousRecord : refreshed.registrosHoy[product.prodId];
 

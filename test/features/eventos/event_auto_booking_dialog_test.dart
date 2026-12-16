@@ -57,9 +57,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Mesa 1'),findsNothing);
-    await tester.ensureVisible(find.text('Reservar puestos').last);
+    await tester.ensureVisible(find.text('Elegir mis puestos').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Reservar puestos').last);
+    await tester.tap(find.text('Elegir mis puestos').last);
     await tester.pumpAndSettle();
     expect(find.text('Cantidad de puestos'),findsOneWidget);
 

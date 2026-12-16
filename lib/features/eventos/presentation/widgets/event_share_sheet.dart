@@ -24,8 +24,8 @@ String eventSocialPreviewUrl(Map<String,dynamic> event,String fallback,
   String rootDomain(String h)=>h.startsWith('www.')?h.substring(4):h;
   if(websiteUri!=null && websiteUri.scheme=='https' &&
      rootDomain(websiteUri.host)==rootDomain(target.host)){
-    return websiteUri.replace(path:target.path,query:target.query,
-      fragment:'').toString();
+    return target.replace(scheme:websiteUri.scheme,host:websiteUri.host,
+      port:websiteUri.port).removeFragment().toString();
   }
   return target.toString();
 }
@@ -170,8 +170,8 @@ class _EventShareSheetState extends State<EventShareSheet> {
   }
   @override Widget build(BuildContext context){
     final p=colors;
-    final fg=readable(p.text,p.surface);
-    final itemFg=readable(p.text,p.surfaceSoft);
+    final fg=p.onSurface;
+    final itemFg=p.onSurfaceSoft;
     final border=EventPagePalette.contrast(p.border,p.surfaceSoft)<1.4
       ?itemFg.withOpacity(.3):p.border;
     final title=widget.event['titulo']?.toString()??'Evento';

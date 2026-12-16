@@ -11,6 +11,7 @@ import '../../../../app/theme/app_palette.dart';
 import '../../../../core/branch/branch_scope_provider.dart';
 import '../../../../core/constants/storage_keys.dart';
 import '../../../../core/providers/core_providers.dart';
+import '../../../../core/network/api_response.dart';
 import '../../../../core/utils/input_constraints.dart';
 import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/app_error_view.dart';
@@ -75,8 +76,10 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
   bool _hydratedPrice = false;
   bool _loadingEditingProduct = false;
   ProductosResponseModel? _editingProduct;
+  List<InventarioResponseModel> _productInventory = const [];
   String? _editingLoadError;
   bool _gastroLoaded = false;
+  String? _originalGastroPayload;
   bool _gastroLoading = false;
   String? _gastroError;
   String _tipoControl = 'NORMAL';
@@ -157,13 +160,21 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
 
       // Recuperar el precio real del producto, no un subconjunto del proveedor
       // global (que puede traer solo la primera página de resultados).
-      final priceResponse = await client.get<List<PreciosResponseModel>>(
+      final priceRequest = client.get<List<PreciosResponseModel>>(
         '/api/v1/precios/producto/$id/sucursal/${product.sucuId}/historial',
         (json) => (json is List ? json : const <Object?>[])
             .whereType<Map>()
             .map((item) => PreciosResponseModel.fromJson(Map<String, dynamic>.from(item)))
             .toList(growable: false),
       );
+      final inventoryRequest = client.get<List<InventarioResponseModel>>(
+        '/api/v1/inventario/producto/$id/sucursal/${product.sucuId}/historial',
+        (json) => (json as List? ?? const []).whereType<Map>()
+            .map((row) => InventarioResponseModel.fromJson(Map<String,dynamic>.from(row))).toList(),
+      );
+      final responses = await Future.wait<Object>([priceRequest, inventoryRequest]);
+      final priceResponse = responses[0] as ApiResponse<List<PreciosResponseModel>>;
+      final inventoryResponse = responses[1] as ApiResponse<List<InventarioResponseModel>>;
       if (!mounted) return;
       final currentBranch = ref.read(branchScopeProvider).activeBranchId ?? _sucursalId;
       if (currentBranch != activeBranch) {
@@ -176,6 +187,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
 
       setState(() {
         _editingProduct = product;
+        _productInventory = inventoryResponse.data ?? const [];
         _hydratedProduct = false;
         _hydratedPrice = false;
         _hydrateProduct(product);
@@ -233,6 +245,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
           ..clear()
           ..addAll(adiciones);
         _gastroLoaded = true;
+        _originalGastroPayload = jsonEncode(_gastroPayload());
         _gastroError = null;
       });
     } catch (error) {
@@ -315,8 +328,6 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       });
     }
     final productosState = ref.watch(productosProvider);
-    final preciosState = ref.watch(preciosProvider);
-    final inventarioState = ref.watch(inventarioProvider);
     final marcasState = ref.watch(marcasProvider);
     final tiposState = ref.watch(tiposproductoProvider);
     final sucursalesState = ref.watch(sucursalesProvider);
@@ -348,11 +359,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
     final sucursalNombre = sucursal?.sucuNombre ?? 'Sucursal asignada ${_sucursalId ?? '-'}';
     final tipoSeleccionado = _firstOrNull(tiposState.items.where((item) => item.tpprId == _tipoId));
     final marcaSeleccionada = _firstOrNull(marcasState.items.where((item) => item.mrcaId == _marcaId));
-    final inventarioActual = _editingId == null
-        ? 0.0
-        : inventarioState.items
-            .where((item) => item.prodId == _editingId && item.sucuId == _sucursalId)
-            .fold<double>(0, (total, item) => total + (item.invtCantidad ?? 0));
+    final inventarioActual = _stockOperativo(_productInventory);
 
     // AppScaffold ya posee su propio Scaffold y barra inferior. El asistente
     // utiliza un viewport de altura acotada para que en iOS los campos siempre
@@ -405,14 +412,14 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
                                 2 => _buildInventoryStep(
                                     palette,
                                     sucursalNombre,
-                                    inventarioState.items,
+                                    _productInventory,
                                   ),
                                 _ => _buildConfirmationStep(
                                     palette,
                                     tiposState.items,
                                     marcasState.items,
                                     sucursalNombre,
-                                    inventarioState.items,
+                                    _productInventory,
                                   ),
                               },
                             );
@@ -790,10 +797,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
         ? <InventarioResponseModel>[]
         : inventarios.where((item) => item.prodId == productId && item.sucuId == _sucursalId).toList()
       ..sort((a, b) => (b.invtFecha ?? '').compareTo(a.invtFecha ?? ''));
-    final inventarioActual = inventarioHistorial.fold<double>(
-      0,
-      (total, item) => total + (item.invtCantidad ?? 0),
-    );
+    final inventarioActual = _stockOperativo(inventarios);
 
     return Form(
       key: _inventoryFormKey,
@@ -1100,10 +1104,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
     final inventarioHistorial = productId == null
         ? <InventarioResponseModel>[]
         : inventarios.where((item) => item.prodId == productId && item.sucuId == _sucursalId).toList();
-    final inventarioActual = inventarioHistorial.fold<double>(
-      0,
-      (total, item) => total + (item.invtCantidad ?? 0),
-    );
+    final inventarioActual = _stockOperativo(inventarios);
 
     return [
       _SummaryRow('Producto', _nombreController.text),
@@ -1970,37 +1971,58 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       }
 
       currentOperation = 'receta e ingredientes';
-      await apiClient.put<Map<String, dynamic>>(
-        '/api/v1/productos/$savedProductId/gastro?sucursalId=$savedSucursalId',
-        <String, dynamic>{
-          'tipoControl': _tipoControl,
-          'unidadBase': _unidadBase,
-          'estacionPreparacion':
-              _tipoControl == 'PREPARADO' ? _estacionPreparacion : null,
-          'ingredientes': _tipoControl == 'PREPARADO'
-              ? _gastroIngredientes.map((item) => item.toJson()).toList()
-              : const <Map<String, dynamic>>[],
-          'adiciones': _tipoControl == 'PREPARADO'
-              ? _gastroAdiciones.map((item) => item.toJson()).toList()
-              : const <Map<String, dynamic>>[],
-        },
-        (json) => Map<String, dynamic>.from(json as Map),
-      );
+      final gastroPayload = _gastroPayload();
+      if (!_editing || jsonEncode(gastroPayload) != _originalGastroPayload) {
+        await apiClient.put<Map<String, dynamic>>(
+          '/api/v1/productos/$savedProductId/gastro?sucursalId=$savedSucursalId',
+          gastroPayload,
+          (json) => Map<String, dynamic>.from(json as Map),
+        );
+        _originalGastroPayload = jsonEncode(gastroPayload);
+      }
 
       currentOperation = 'entrada de inventario';
       if (_registrarInventario) {
         final cantidad = _parseDouble(_inventarioCantidadController.text);
         if (cantidad != null && cantidad > 0) {
-          await apiClient.post<InventarioResponseModel>(
-            '/api/v1/inventario',
-            <String, dynamic>{
-              'prodId': savedProductId,
-              'sucuId': savedSucursalId,
-              'invtCantidad': cantidad,
-              'invtFecha': DateTime.now().toIso8601String(),
-            },
-            (json) => InventarioResponseModel.fromJson(Map<String, dynamic>.from(json as Map)),
+          final types = await apiClient.get<List<Map<String,dynamic>>>(
+            '/api/v1/tiposmovimiento',
+            (json) => (json as List? ?? const []).whereType<Map>()
+                .map((row) => Map<String,dynamic>.from(row)).toList(),
           );
+          final typeName = _editing ? 'AJUSTE POSITIVO' : 'ENTRADA INICIAL';
+          final matches = (types.data ?? const <Map<String,dynamic>>[]).where(
+            (row) => row['timoNombre']?.toString().trim().toUpperCase() == typeName);
+          if (matches.isEmpty || matches.first['timoId'] is! num) {
+            throw StateError('No se encontró el tipo de movimiento $typeName.');
+          }
+          await apiClient.post<Map<String,dynamic>>(
+            '/api/v1/movimientos',
+            {
+              'prodId': savedProductId, 'sucuId': savedSucursalId,
+              'timoId': (matches.first['timoId'] as num).toInt(),
+              'moviCantidad': cantidad, 'moviUnidad': 'UNIDAD',
+              'moviOperacion': 'ENTRADA', 'moviMotivo': typeName,
+              'moviReferencia': 'Formulario de producto',
+            },
+            (json) => Map<String,dynamic>.from(json as Map),
+          );
+          if (mounted) {
+            _registrarInventario = false;
+            _inventarioCantidadController.clear();
+            ref.invalidate(inventarioProvider);
+            if (_editing) {
+              try {
+                final current = await apiClient.get<List<InventarioResponseModel>>(
+                  '/api/v1/inventario/producto/$savedProductId/sucursal/$savedSucursalId/historial',
+                  (json) => (json as List? ?? const []).whereType<Map>().map((r) =>
+                    InventarioResponseModel.fromJson(Map<String,dynamic>.from(r))).toList(),
+                );
+                if (mounted) _productInventory = current.data ?? _productInventory;
+              } catch (_) { /* Movement already confirmed. */ }
+            }
+          }
+
         }
       }
 
@@ -2027,14 +2049,16 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
 
       // Una falla al actualizar la caché visual no deshace el guardado exitoso.
       // Es importante no decir que el producto no se guardó por este motivo.
-      try {
-        await Future.wait([
-          ref.read(productosProvider.notifier).load(),
-          ref.read(preciosProvider.notifier).load(),
-          ref.read(inventarioProvider.notifier).load(),
-        ]);
-      } catch (_) {
-        // La verificación GET ya confirmó la escritura en el servidor.
+      if (mounted) {
+        ref.read(productosProvider.notifier).upsertLocal(verified,
+            (item) => item.prodId == verified.prodId && item.sucuId == verified.sucuId);
+        if (shouldCreatePrice) {
+          ref.invalidate(preciosProvider);
+          _originalValorCompra = compra;
+          _originalValorVenta = venta;
+          _originalAplicaImpuesto = _aplicaImpuesto;
+          _originalPorcentajeImpuesto = porcentaje;
+        }
       }
 
       if (ref.read(businessSetupGuidedModeProvider)) {
@@ -2095,6 +2119,24 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
     }
   }
 
+
+  double _stockOperativo(List<InventarioResponseModel> rows) {
+    final records = rows.where((r) => r.prodId == _editingId && r.sucuId == _sucursalId &&
+        !(r.invtOrigen ?? '').startsWith('CONTEO_FISICO')).toList()
+      ..sort((a,b) {
+        final date = (b.invtFecha ?? '').compareTo(a.invtFecha ?? '');
+        return date != 0 ? date : (b.invtId ?? 0).compareTo(a.invtId ?? 0);
+      });
+    return records.isEmpty ? 0 : records.first.invtCantidad ?? 0;
+  }
+
+  Map<String, dynamic> _gastroPayload() => {
+    'tipoControl': _tipoControl,
+    'unidadBase': _unidadBase,
+    'estacionPreparacion': _tipoControl == 'PREPARADO' ? _estacionPreparacion : null,
+    'ingredientes': _tipoControl == 'PREPARADO' ? _gastroIngredientes.map((item) => item.toJson()).toList() : const <Map<String,dynamic>>[],
+    'adiciones': _tipoControl == 'PREPARADO' ? _gastroAdiciones.map((item) => item.toJson()).toList() : const <Map<String,dynamic>>[],
+  };
 
   bool _shouldCreatePrice({
     required double compra,

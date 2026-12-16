@@ -728,10 +728,9 @@ class _InventarioAdminPageState extends ConsumerState<InventarioAdminPage> {
         await showDialog<void>(
           context: context,
           builder: (dialogContext) => AlertDialog(
+            scrollable: true,
             title: Text('$completed conciliadas · ${failures.length} pendientes'),
-            content: SingleChildScrollView(
-              child: Text(failures.join('\n\n')),
-            ),
+            content: Text(failures.join('\n\n')),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),

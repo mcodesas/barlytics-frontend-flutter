@@ -51,6 +51,7 @@ void main(){
     Future<void> open() async {
       final action=find.text('Elegir mis puestos').last;
       await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
       await tester.tap(action);
       await tester.pumpAndSettle();
       expect(find.text('Cantidad de puestos'),findsOneWidget);
@@ -110,6 +111,7 @@ void main(){
     )));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Elegir mis puestos').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Elegir mis puestos').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancelar'));

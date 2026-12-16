@@ -1001,6 +1001,7 @@ class _MenuDigitalCatalogState extends State<MenuDigitalCatalog> {
                           color: fg.withOpacity(.7), fontSize: 12)),
                       const SizedBox(height: 14),
                       DropdownButtonFormField<String>(
+                        key: ValueKey(book ? activeBookCategory : selectedCategory),
                         value: book
                             ? (bookCategories.isEmpty ? null : activeBookCategory)
                             : selectedCategory,

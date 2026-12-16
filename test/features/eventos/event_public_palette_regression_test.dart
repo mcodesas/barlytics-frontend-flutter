@@ -24,9 +24,11 @@ void main(){
       'event_share_sheet.dart').readAsStringSync();
     final entry=File('lib/features/eventos/presentation/'
       'evento_publico_page.dart').readAsStringSync();
-    expect(share.contains('colors.onSurface'),isTrue);
+    expect(share.contains('final fg=p.onSurface;'),isTrue);
+    expect(share.contains('final itemFg=p.onSurfaceSoft;'),isTrue);
     expect(share.contains('palette:p'),isTrue);
-    expect(entry.contains('final foreground=palette.onSurface;'),isTrue);
-    expect(entry.contains('palette.accentOnSurface'),isTrue);
+    expect(entry.contains('final readable=palette.onSurface;'),isTrue);
+    expect(entry.contains('foregroundColor:palette.onAccent'),isTrue);
+    expect(entry.contains('loadingPalette.accentOnSurface'),isTrue);
   });
 }

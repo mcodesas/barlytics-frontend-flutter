@@ -58,6 +58,7 @@ void main() {
 
     final open = find.text('Elegir mis puestos').last;
     await tester.ensureVisible(open);
+      await tester.pumpAndSettle();
     await tester.tap(open);
     await tester.pumpAndSettle();
 
@@ -178,6 +179,7 @@ void main() {
       await tester.pumpAndSettle();
       final open=find.text('Elegir mis puestos').last;
       await tester.ensureVisible(open);
+      await tester.pumpAndSettle();
       await tester.tap(open);
       await tester.pumpAndSettle();
 

@@ -55,7 +55,7 @@ class _ManualPurchaseOrderDialogState extends State<ManualPurchaseOrderDialog> {
     final theme = Theme.of(context);
     final media = MediaQuery.of(context);
     final width = media.size.width;
-    final compactHeight = media.viewInsets.bottom > 0 || media.size.height < 610;
+    final compactHeight = width < 470 || media.viewInsets.bottom > 0 || media.size.height < 610;
     final availableHeight = media.size.height -
         media.padding.vertical - media.viewInsets.bottom - 48;
     final query = _search.text.trim().toLowerCase();
