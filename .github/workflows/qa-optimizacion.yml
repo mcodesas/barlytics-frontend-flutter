@@ -1,0 +1,38 @@
+name: QA optimizacion frontend
+on:
+  push:
+    branches: ['fix/optimizacion-general-barlytics']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          channel: stable
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preparar dependencias e iconos
+        run: |
+          flutter pub get
+          python -m pip install Pillow==11.3.0
+          python scripts/branding/generate-app-icons.py --platform all
+      - name: Analisis estatico
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Pruebas Flutter
+        if: success() || failure()
+        run: flutter test
+      - name: Pruebas del actualizador
+        if: success() || failure()
+        run: python3 -m unittest discover -s deploy/update -p 'test_*.py'
+      - name: Compilar web sin publicar
+        if: success() || failure()
+        run: flutter build web --release
