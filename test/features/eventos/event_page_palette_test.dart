@@ -36,7 +36,11 @@ void main() {
     expect(custom.surface, const Color(0xFF473329));
     expect(custom.border, const Color(0xFFD9AC7B));
     expect(custom.menuPaper, const Color(0xFFFAF1DA));
-    expect(custom.menuInk, const Color(0xFFF7F3E9));
+    // El color configurado se conserva en las superficies compatibles;
+    // la carta clara requiere ajustar el texto para que resulte legible.
+    expect(custom.text, const Color(0xFFF7F3E9));
+    expect(EventPagePalette.contrast(custom.menuInk, custom.menuPaper),
+        greaterThanOrEqualTo(4.5));
   });
 
   test('La carta hereda la tipografía y el color del evento', () {
