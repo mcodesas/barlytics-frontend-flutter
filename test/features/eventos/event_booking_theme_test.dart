@@ -58,6 +58,7 @@ void main(){
     await tester.pumpAndSettle();
     final action=find.text('Elegir mis puestos').last;
     await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
     await tester.tap(action);
     await tester.pumpAndSettle();
 
