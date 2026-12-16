@@ -170,8 +170,8 @@ class _EventShareSheetState extends State<EventShareSheet> {
   }
   @override Widget build(BuildContext context){
     final p=colors;
-    final fg=readable(p.text,p.surface);
-    final itemFg=readable(p.text,p.surfaceSoft);
+    final fg=p.onSurface;
+    final itemFg=p.onSurfaceSoft;
     final border=EventPagePalette.contrast(p.border,p.surfaceSoft)<1.4
       ?itemFg.withOpacity(.3):p.border;
     final title=widget.event['titulo']?.toString()??'Evento';
