@@ -1,0 +1,230 @@
+name: Recuperar web del despliegue 182
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/recover-web-182.yml']
+concurrency:
+  group: barlytics-frontend-production
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+  packages: write
+jobs:
+  image:
+    # Esperar a la publicación efectiva en Google Play antes de anunciar el build.
+    runs-on: ubuntu-latest
+    outputs:
+      tag: sha-a8978658f192ac23c058530df4993b8c6554d3a3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: a8978658f192ac23c058530df4993b8c6554d3a3
+          persist-credentials: false
+
+      - name: Descargar instalador Windows generado en este workflow
+        uses: actions/download-artifact@v4
+        with:
+          name: barlytics-windows-installer
+          github-token: ${{ github.token }}
+          run-id: 49896130383
+          path: web/downloads
+
+      - name: Descargar instalador Linux generado en este workflow
+        uses: actions/download-artifact@v4
+        with:
+          name: barlytics-linux-installer
+          github-token: ${{ github.token }}
+          run-id: 49896130383
+          path: web/downloads
+
+      - name: Conservar manifiesto y DMG publicados
+        run: |
+          mkdir -p web/downloads
+          curl --fail --location --retry 3 -o /tmp/barlytics-previous-latest.json \
+            https://www.barlytics.com.co/downloads/latest.json || rm -f /tmp/barlytics-previous-latest.json
+          if curl --fail --location --retry 2 -o web/downloads/BarLytics-macOS.dmg \
+            https://www.barlytics.com.co/downloads/BarLytics-macOS.dmg; then
+            echo "Conservando DMG publicado."
+          else
+            rm -f web/downloads/BarLytics-macOS.dmg
+          fi
+
+      - name: Generar manifiesto con builds publicados reales
+        env:
+          BARLYTICS_UPDATE_MANDATORY: ${{ vars.BARLYTICS_UPDATE_MANDATORY || 'false' }}
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' pubspec.yaml | head -n1)"
+          BUILD="$(GITHUB_SHA=a8978658f192ac23c058530df4993b8c6554d3a3 bash deploy/update/release-build.sh)"
+          test -n "$VERSION"
+          test -s web/downloads/BarLytics-Windows-Setup.exe
+          test -s web/downloads/barlytics-linux-amd64.deb
+          WINDOWS_SHA="$(sha256sum web/downloads/BarLytics-Windows-Setup.exe | awk '{print $1}')"
+          LINUX_SHA="$(sha256sum web/downloads/barlytics-linux-amd64.deb | awk '{print $1}')"
+          MACOS_SHA=""
+          if [ -s web/downloads/BarLytics-macOS.dmg ]; then
+            MACOS_SHA="$(sha256sum web/downloads/BarLytics-macOS.dmg | awk '{print $1}')"
+          fi
+          python3 deploy/update/generate-manifest.py \
+            --version "$VERSION" --build "$BUILD" \
+            --windows-sha "$WINDOWS_SHA" --linux-sha "$LINUX_SHA" \
+            --macos-sha "$MACOS_SHA" \
+            --previous /tmp/barlytics-previous-latest.json \
+            --output web/downloads/latest.json
+          python3 - <<'PY'
+          import json
+          m = json.load(open('web/downloads/latest.json', encoding='utf-8'))
+          p = m['platforms']
+          assert all(p[k]['enabled'] and p[k]['build'] == m['build']
+                     for k in ('windows', 'linux', 'android'))
+          assert p['android']['url'].startswith('https://play.google.com/')
+          if p['macos']['enabled']:
+              assert len(p['macos']['sha256']) == 64
+          print('Release verificado', m['version'], m['build'],
+                {k: v.get('build') for k, v in p.items()})
+          PY
+
+      - name: Configurar Python para los iconos
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generar y verificar iconos BarLytics (web)
+        run: |
+          python -m pip install Pillow==11.3.0
+          python scripts/branding/generate-app-icons.py --platform web
+
+      - name: Preparar constructor Docker integrado
+        run: |
+          set -euo pipefail
+          docker logout docker.io || true
+          docker buildx inspect default --bootstrap
+          # Usar la imagen oficial; el mirror de Google es un respaldo
+          # cuando el registro de Docker Hub no responde.
+          if ! docker pull nginx:1.27-alpine; then
+            if docker pull mirror.gcr.io/library/nginx:1.27-alpine; then
+              sed -i 's|^FROM nginx:1.27-alpine$|FROM mirror.gcr.io/library/nginx:1.27-alpine|' Dockerfile
+            else
+              sleep 30
+              docker pull nginx:1.27-alpine
+            fi
+          fi
+
+      - name: Login GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Identificar versión desplegada en Flutter Web
+        id: web_release
+        run: |
+          echo "version=$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' pubspec.yaml | head -n1)" >> "$GITHUB_OUTPUT"
+          echo "build=$(GITHUB_SHA=a8978658f192ac23c058530df4993b8c6554d3a3 bash deploy/update/release-build.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: Build y publicar frontend web
+        env:
+          APP_VERSION: ${{ steps.web_release.outputs.version }}
+          APP_BUILD: ${{ steps.web_release.outputs.build }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx build --builder default --load \
+            --build-arg "BARLYTICS_APP_VERSION=$APP_VERSION" \
+            --build-arg "BARLYTICS_APP_BUILD=$APP_BUILD" \
+            --tag "$IMAGE:latest" --tag "$IMAGE:sha-a8978658f192ac23c058530df4993b8c6554d3a3" .
+          docker push "$IMAGE:sha-a8978658f192ac23c058530df4993b8c6554d3a3"
+          docker push "$IMAGE:latest"
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Preparar SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 700 ~/.ssh
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+
+      - name: Desplegar y verificar frontend en VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes \
+            -i ~/.ssh/id_ed25519 \
+            "$VPS_USER@$VPS_HOST" \
+            "bash -s -- sha-a8978658f192ac23c058530df4993b8c6554d3a3" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/barlytics
+
+          TAG="$1"
+          COMPOSE_FILE="docker-compose.prod.yml"
+
+          ./deploy.sh frontend "$TAG"
+
+          container_id="$(docker compose -f "$COMPOSE_FILE" ps -q frontend)"
+          if [ -z "$container_id" ]; then
+            echo "ERROR: el contenedor frontend no fue creado."
+            docker compose -f "$COMPOSE_FILE" ps
+            exit 1
+          fi
+
+          echo "Esperando que el frontend quede healthy..."
+          for intento in $(seq 1 30); do
+            status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id" 2>/dev/null || true)"
+            echo "Intento ${intento}/30: estado=${status:-desconocido}"
+
+            if [ "$status" = "healthy" ]; then
+              docker exec "$container_id" wget -q -O /dev/null http://127.0.0.1/healthz
+              docker exec "$container_id" test -s /usr/share/nginx/html/downloads/BarLytics-Windows-Setup.exe
+              docker exec "$container_id" test -s /usr/share/nginx/html/downloads/barlytics-linux-amd64.deb
+              docker exec "$container_id" test -s /usr/share/nginx/html/downloads/latest.json
+              # El pipeline TestFlight es independiente. Si publicó una build
+              # mientras se construía el frontend web, restaurar los metadatos
+              # persistidos antes de terminar el despliegue.
+              ios_release="/opt/barlytics/downloads/ios/last-release.json"
+              if [ -s "$ios_release" ]; then
+                work="$(mktemp -d)"
+                docker cp "$container_id:/usr/share/nginx/html/downloads/latest.json" "$work/latest.json"
+                python3 - "$work/latest.json" "$ios_release" <<'PY'
+          import json,sys
+          from pathlib import Path
+          file,source=map(Path,sys.argv[1:])
+          data=json.loads(file.read_text(encoding="utf-8"))
+          published=json.loads(source.read_text(encoding="utf-8"))
+          current=data.setdefault("platforms",{}).get("ios",{})
+          if (published.get("enabled") is True and
+              (current.get("version") != published.get("version") or
+               int(current.get("build",0)) < int(published.get("build",0)))):
+              data["platforms"]["ios"]=published
+              file.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+          PY
+                docker cp "$work/latest.json" "$container_id:/usr/share/nginx/html/downloads/latest.json.new"
+                docker exec "$container_id" mv -f \
+                  /usr/share/nginx/html/downloads/latest.json.new \
+                  /usr/share/nginx/html/downloads/latest.json
+                rm -rf "$work"
+              fi
+              echo "Frontend web desplegado correctamente."
+              exit 0
+            fi
+
+            if [ "$status" = "unhealthy" ] || [ "$status" = "exited" ] || [ "$status" = "dead" ]; then
+              docker compose -f "$COMPOSE_FILE" logs --tail=200 frontend || true
+              exit 1
+            fi
+            sleep 5
+          done
+
+          docker compose -f "$COMPOSE_FILE" logs --tail=200 frontend || true
+          exit 1
+          REMOTE
