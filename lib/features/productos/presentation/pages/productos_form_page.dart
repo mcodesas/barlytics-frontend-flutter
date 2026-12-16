@@ -2011,6 +2011,16 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
             _registrarInventario = false;
             _inventarioCantidadController.clear();
             ref.invalidate(inventarioProvider);
+            if (_editing) {
+              try {
+                final current = await apiClient.get<List<InventarioResponseModel>>(
+                  '/api/v1/inventario/producto/$savedProductId/sucursal/$savedSucursalId/historial',
+                  (json) => (json as List? ?? const []).whereType<Map>().map((r) =>
+                    InventarioResponseModel.fromJson(Map<String,dynamic>.from(r))).toList(),
+                );
+                if (mounted) _productInventory = current.data ?? _productInventory;
+              } catch (_) { /* Movement already confirmed. */ }
+            }
           }
 
         }

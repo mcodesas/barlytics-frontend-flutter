@@ -27,16 +27,10 @@ void main() {
     dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
       Object? data;
       if (options.method == 'GET') reads.add(options.path);
-      if (options.method == 'GET' && options.path.endsWith('/productos/page')) {
-        data = {
-          'content': [
-            {'prodId': 5, 'sucuId': 7, 'inventarioActual': 29},
-          ],
-          'last': true,
-        };
-      } else if (options.method == 'GET' &&
+      if (options.method == 'GET' &&
           options.path.endsWith('/inventario/sucursal/7/resumen-conteo')) {
         data = {'reinicio_id': reinicioId, 'ultimo_conteo_id': corte,
+          'productos': [{'prodId': 5, 'sucuId': 7, 'inventarioActual': 29}],
           'stockActual': 29, 'registros': [
             {...records.last, 'estado': records.last['invtId'] == 100 ? 'SINCRONIZADO' : 'PENDIENTE'}
           ]};
@@ -86,6 +80,7 @@ void main() {
     addTearDown(remove);
     final product = latest.productos.single;
     expect(latest.registrosHoy[5]?.invtId, 100);
+    expect(reads, ['/api/v1/inventario/sucursal/7/resumen-conteo']);
     reads.clear();
     final refreshed = await notifier.refrescarProducto(product);
     expect(refreshed?.inventarioActual, 29);

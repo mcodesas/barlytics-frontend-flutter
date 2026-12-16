@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/branch/branch_scope_provider.dart';
+import '../../../app/theme/app_palette.dart';
 import '../../navigation/presentation/providers/active_role_provider.dart';
 import '../data/intelligence_api.dart';
 
@@ -147,12 +148,14 @@ class _IntelligenceAlertsCardState extends ConsumerState<IntelligenceAlertsCard>
     ref.listen(branchScopeProvider,(old,next){if(old?.activeBranchId!=next.activeBranchId)reset();});
     final colors=Theme.of(context).colorScheme;
     final total=categories.fold<int>(0,(n,c)=>n+((c['findings'] as List?)?.length??0));
-    return Card(margin:widget.compact?EdgeInsets.zero:null, elevation:widget.compact?0:null, child:ExpansionTile(
+    final palette=ref.watch(selectedAppPaletteProvider);
+    final critical=categories.fold<int>(0,(n,c)=>n+((c['findings'] as List?)??const []).whereType<Map>().where((f)=>f['severity']=='CRITICAL').length);
+    final tile=ExpansionTile(
       initiallyExpanded:widget.initiallyExpanded,
       onExpansionChanged:(open){setState(()=>expanded=open);if(open&&(!loaded||widget.compact))_load(finance:true);},
-      leading:Icon(Icons.notifications_active_outlined,color:colors.primary),
-      title:Text(widget.compact?'Resumen de alertas':'Alertas del negocio'),
-      subtitle:Text(error!=null?'Revisión no confirmada':loaded?(total==0?'Sin hallazgos en la revisión':'$total hallazgos · Toca para consultar'):busy?'Consultando alertas…':'Toca para consultar las alertas'),
+      leading:Icon(widget.compact?Icons.auto_awesome_rounded:Icons.notifications_active_outlined,color:widget.compact?palette.secondary:colors.primary),
+      title:Text(widget.compact?'Alertas inteligentes':'Alertas del negocio',style:widget.compact?TextStyle(color:palette.textPrimary,fontWeight:FontWeight.w900,fontSize:16):null),
+      subtitle:Text(error!=null?'Revisión no confirmada':loaded?(enabled.isEmpty?'Monitoreo sin reglas activas':categories.isEmpty?'Consulta el detalle para revisar las reglas':total==0?'Sin hallazgos en la revisión':'$total hallazgos${critical>0?' · $critical críticos':''}'):busy?'Consultando alertas…':'Toca para consultar las alertas',style:widget.compact?TextStyle(color:palette.textSecondary,fontSize:12):null),
       childrenPadding:const EdgeInsets.all(12),children:[
         if(busy)const LinearProgressIndicator(),
         if(error!=null)Text(error!,style:TextStyle(color:colors.error)),
@@ -208,6 +211,12 @@ class _IntelligenceAlertsCardState extends ConsumerState<IntelligenceAlertsCard>
           ]),
         ],
       ],
-    ));
+    );
+    if(!widget.compact)return Card(child:tile);
+    return Container(
+      decoration:palette.panelDecoration(baseRadius:22,tint:palette.secondary,elevated:false),
+      child:Material(type:MaterialType.transparency,child:Theme(
+        data:Theme.of(context).copyWith(dividerColor:Colors.transparent),child:tile)),
+    );
   }
 }

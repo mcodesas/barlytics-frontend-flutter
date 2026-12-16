@@ -106,12 +106,10 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
           );
 
     try {
-      final results = await Future.wait<Object>([
-        _loadAllProducts(selectedSucursalId),
-        _loadResumen(selectedSucursalId),
-      ]);
-      final productos = results[0] as List<ProductosResponseModel>;
-      final resumen = results[1] as Map<String, dynamic>;
+      final resumen = await _loadResumen(selectedSucursalId);
+      final productos = (resumen['productos'] as List? ?? const []).whereType<Map>()
+          .map((row) => ProductosResponseModel.fromJson(Map<String,dynamic>.from(row)))
+          .where((product) => product.sucuId == selectedSucursalId).toList();
       final registros = _resumenRegistros(resumen);
       final estadosConciliacion = _resumenEstados(resumen);
       final reinicio = ((resumen['reinicio_id'] as num).toInt(), (resumen['ultimo_conteo_id'] as num).toInt());
@@ -310,44 +308,6 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
       state = state.copyWith(loading: false, failure: ErrorMapper.map(error));
       return false;
     }
-  }
-
-  Future<List<ProductosResponseModel>> _loadAllProducts(int sucursalId) async {
-    final items = <ProductosResponseModel>[];
-    var page = 0;
-    var last = false;
-
-    while (!last) {
-      final response = await _apiClient.get<ProductosPageResponseModel>(
-        '/api/v1/productos/page',
-        (json) => ProductosPageResponseModel.fromJson(
-          Map<String, dynamic>.from(json as Map),
-        ),
-        queryParameters: <String, dynamic>{
-          'page': page,
-          'size': 100,
-          'sucursalId': sucursalId,
-          'sortBy': 'nombre',
-          'direction': 'ASC',
-        },
-      );
-      final result = response.data ?? const ProductosPageResponseModel();
-      items.addAll(
-        result.content.where(
-          (product) => product.sucuId == null || product.sucuId == sucursalId,
-        ),
-      );
-      last = result.last || result.content.isEmpty;
-      page += 1;
-      if (page > 100) break;
-    }
-
-    items.sort(
-      (a, b) => (a.prodNombre ?? '').toLowerCase().compareTo(
-            (b.prodNombre ?? '').toLowerCase(),
-          ),
-    );
-    return items;
   }
 
   Future<Map<String, dynamic>> _loadResumen(int sucursalId, {int? productId}) async {
