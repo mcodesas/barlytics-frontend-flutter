@@ -518,7 +518,7 @@ class _ProductosListPageState extends ConsumerState<ProductosListPage> {
         if (defaultId == null) throw StateError('No fue posible seleccionar Ninguna como marca.');
         productBody['mrcaId'] = defaultId;
       }
-      await client.put<ProductosResponseModel>(
+      final updatedResponse = await client.put<ProductosResponseModel>(
         '/api/v1/productos/$productId',
         productBody,
         (json) => ProductosResponseModel.fromJson(
@@ -544,6 +544,7 @@ class _ProductosListPageState extends ConsumerState<ProductosListPage> {
         }
       }
 
+      final metrics = <String, dynamic>{};
       if (priceChanged) {
         if (salePrice == null ||
             purchasePrice == null ||
@@ -582,7 +583,7 @@ class _ProductosListPageState extends ConsumerState<ProductosListPage> {
             ? salePrice * (taxPercentage / 100)
             : 0.0;
 
-        await client.post<PreciosResponseModel>(
+        final priceResponse = await client.post<PreciosResponseModel>(
           '/api/v1/precios',
           <String, dynamic>{
             'prodId': productId,
@@ -600,9 +601,17 @@ class _ProductosListPageState extends ConsumerState<ProductosListPage> {
             Map<String, dynamic>.from(json as Map),
           ),
         );
+        final price = priceResponse.data;
+        if (price == null) throw StateError('No se confirmó el precio actualizado.');
+        metrics.addAll({'precioVigenteId': price.precId, 'precioVentaVigente': price.precValorVenta,
+          'precioCompraVigente': price.precValorCompra, 'precioAplicaImpuesto': price.precAplicaImpuesto,
+          'precioPorcentajeImpuesto': price.precPorcentajeImpuesto});
       }
 
-      await ref.read(productosPagedProvider.notifier).refresh();
+      final updated = updatedResponse.data;
+      if (updated == null) throw StateError('No se confirmó el producto actualizado.');
+      if (!mounted) return true;
+      await ref.read(productosPagedProvider.notifier).aplicarProductoActualizado(item, updated, metrics: metrics);
       if (!mounted) return true;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

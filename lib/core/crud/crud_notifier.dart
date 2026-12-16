@@ -15,6 +15,14 @@ class CrudNotifier<T> extends StateNotifier<CrudState<T>> {
 
   final CrudRepository<T> _repository;
 
+  void upsertLocal(T item, bool Function(T) matches) {
+    if (!mounted) return;
+    final items = [...state.items];
+    final index = items.indexWhere(matches);
+    if (index < 0) { items.add(item); } else { items[index] = item; }
+    state = state.copyWith(items: items);
+  }
+
   Future<void> load() async {
     if (!mounted) return;
     state = state.copyWith(loading: true);

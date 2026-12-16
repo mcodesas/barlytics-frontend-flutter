@@ -265,6 +265,40 @@ class ProductosPagedNotifier extends StateNotifier<ProductosPagedState> {
 
   Future<void> refresh() => load();
 
+  Future<void> aplicarProductoActualizado(ProductosResponseModel original,
+      ProductosResponseModel persisted, {Map<String, dynamic> metrics = const {}}) async {
+    if (!mounted || state.sucursalId != original.sucuId) return;
+    if (persisted.prodId != original.prodId || persisted.sucuId != original.sucuId) {
+      await refresh();
+      return;
+    }
+    final updated = ProductosResponseModel.fromJson({
+      ...original.toJson(), ...persisted.toJson(),
+      'inventarioActual': persisted.inventarioActual ?? original.inventarioActual,
+      'ventasAyer': persisted.ventasAyer ?? original.ventasAyer,
+      'precioVigenteId': persisted.precioVigenteId ?? original.precioVigenteId,
+      'precioVentaVigente': persisted.precioVentaVigente ?? original.precioVentaVigente,
+      'precioCompraVigente': persisted.precioCompraVigente ?? original.precioCompraVigente,
+      'precioAplicaImpuesto': persisted.precioAplicaImpuesto ?? original.precioAplicaImpuesto,
+      'precioPorcentajeImpuesto': persisted.precioPorcentajeImpuesto ?? original.precioPorcentajeImpuesto,
+      ...metrics,
+    });
+    final mayMove = state.loading || state.query.trim().isNotEmpty ||
+        (state.tipoId != null && original.tpprId != updated.tpprId) ||
+        (state.marcaId != null && original.mrcaId != updated.mrcaId) ||
+        state.quickFilter != ProductosQuickFilter.all ||
+        state.priceStatus != ProductosPriceStatus.all ||
+        original.prodNombre != updated.prodNombre;
+    if (mayMove) {
+      await refresh();
+      return;
+    }
+    state = state.copyWith(items: [
+      for (final item in state.items)
+        if (item.prodId == original.prodId && item.sucuId == original.sucuId) updated else item,
+    ]);
+  }
+
   Future<void> nextPage() async {
     if (state.last || state.loading) return;
     await load(page: state.page + 1);
