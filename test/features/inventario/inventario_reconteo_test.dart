@@ -9,6 +9,7 @@ void main() {
   test('Recontar un producto sincronizado crea otro ID y no altera stock', () async {
     final dio = Dio(BaseOptions(baseUrl: 'https://example.invalid'));
     final methods = <String>[];
+    final reads = <String>[];
     final today = DateTime.now().toIso8601String();
     final old = <String, dynamic>{
       'invtId': 100,
@@ -25,6 +26,7 @@ void main() {
     final records = <Map<String, dynamic>>[old];
     dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
       Object? data;
+      if (options.method == 'GET') reads.add(options.path);
       if (options.method == 'GET' && options.path.endsWith('/productos/page')) {
         data = {
           'content': [
@@ -84,6 +86,10 @@ void main() {
     addTearDown(remove);
     final product = latest.productos.single;
     expect(latest.registrosHoy[5]?.invtId, 100);
+    reads.clear();
+    final refreshed = await notifier.refrescarProducto(product);
+    expect(refreshed?.inventarioActual, 29);
+    expect(reads, ['/api/v1/inventario/sucursal/7/resumen-conteo']);
     expect(await notifier.registrarConteo(producto: product, cantidad: 29), isTrue);
     expect(latest.registrosHoy[5]?.invtId, 101);
     expect(latest.registrosHoy[5]?.invtCantidadEsperada, 29);
