@@ -55,7 +55,7 @@ class OrderWhatsappMessageFormatter {
     // "Unidad" es el valor heredado del catálogo; no debe convertir
     // 2 paquetes de 12 en un pedido de 2 unidades.
     final legacyUnit = RegExp(
-      r'^(?:unidades?|unds?|presentaci[oó]n(?:es)?)(?:\s|$)',
+      r'^(?:unidad(?:es)?|unds?|presentaci[oó]n(?:es)?)(?:\s|$)',
       caseSensitive: false,
     ).hasMatch(configured);
     final generic = configured.isEmpty || legacyUnit ||
@@ -132,12 +132,16 @@ class OrderWhatsappMessageFormatter {
 
   static String _presentationLabel(String label, double quantity) {
     final trimmed = _singleLine(label, fallback: 'unidad');
-    if (quantity == 1) return trimmed;
+    
     final match =
         RegExp(r'^([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)(.*)$').firstMatch(trimmed);
     if (match == null) return trimmed;
     final first = match.group(1)!;
     final rest = match.group(2)!;
+    if (quantity == 1) {
+      const standard = {'unidad', 'caja', 'paquete', 'botella', 'bolsa', 'bulto', 'docena', 'lata', 'sixpack', 'pack', 'canasta', 'bandeja', 'saco'};
+      return standard.contains(first.toLowerCase()) ? first.toLowerCase() + rest : trimmed;
+    }
     final plural = switch (first.toLowerCase()) {
       'unidad' => 'unidades',
       'caja' => 'cajas',
