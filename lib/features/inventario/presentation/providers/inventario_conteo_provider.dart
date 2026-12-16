@@ -106,11 +106,15 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
           );
 
     try {
-      final productos = await _loadAllProducts(selectedSucursalId);
-      final registros = await _loadInventoryRecords(selectedSucursalId);
-      final estadosConciliacion =
-          await _loadReconciliationStatuses(selectedSucursalId);
-      final reinicio = await _loadReinicio(selectedSucursalId);
+      final results = await Future.wait<Object>([
+        _loadAllProducts(selectedSucursalId),
+        _loadResumen(selectedSucursalId),
+      ]);
+      final productos = results[0] as List<ProductosResponseModel>;
+      final resumen = results[1] as Map<String, dynamic>;
+      final registros = _resumenRegistros(resumen);
+      final estadosConciliacion = _resumenEstados(resumen);
+      final reinicio = ((resumen['reinicio_id'] as num).toInt(), (resumen['ultimo_conteo_id'] as num).toInt());
       final corte = reinicio.$2;
       final registrosHoy = _latestRecordsToday(registros.where((r) => (r.invtId ?? 0) > corte).toList());
       final ultimosConteos = _latestPhysicalCounts(registros);
@@ -153,16 +157,6 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
         failure: ErrorMapper.map(error),
       );
     }
-  }
-
-  Future<(int, int)> _loadReinicio(int sucursalId) async {
-    final response = await _apiClient.get<Map<String, dynamic>>(
-      '/api/v1/inventario/sucursal/$sucursalId/reinicio-conteo',
-      (json) => Map<String, dynamic>.from(json as Map),
-    );
-    final data = response.data;
-    if (data == null) throw StateError('No se pudo consultar la jornada de conteo.');
-    return ((data['reinicio_id'] as num).toInt(), (data['ultimo_conteo_id'] as num).toInt());
   }
 
   Future<bool> iniciarNuevoConteo() async {
@@ -258,7 +252,7 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
       // inventarioActual (no contra el esperado histórico del conteo).
       if (saved.invtOrigen == 'CONTEO_FISICO' &&
           ((saved.invtCantidad ?? 0) -
-                  (producto.inventarioActual ?? 0)).abs() > 0.0001) {
+                  (saved.invtCantidadEsperada ?? producto.inventarioActual ?? 0)).abs() > 0.0001) {
         updatedPending[productId] = saved;
       } else {
         updatedPending.remove(productId);
@@ -356,48 +350,74 @@ class InventarioConteoNotifier extends StateNotifier<InventarioConteoState> {
     return items;
   }
 
-  Future<List<InventarioResponseModel>> _loadInventoryRecords(
-    int sucursalId,
-  ) async {
-    final response = await _apiClient.get<List<InventarioResponseModel>>(
-      '/api/v1/inventario/sucursal/$sucursalId',
-      (json) => (json as List? ?? const <Object>[])
-          .whereType<Map>()
-          .map(
-            (item) => InventarioResponseModel.fromJson(
-              Map<String, dynamic>.from(item),
-            ),
-          )
-          .where((item) => item.sucuId == null || item.sucuId == sucursalId)
-          .toList(growable: false),
+  Future<Map<String, dynamic>> _loadResumen(int sucursalId, {int? productId}) async {
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '/api/v1/inventario/sucursal/$sucursalId/resumen-conteo',
+      (json) => Map<String, dynamic>.from(json as Map),
+      queryParameters: {if (productId != null) 'productoId': productId},
     );
-    return response.data ?? const <InventarioResponseModel>[];
+    final data = response.data;
+    if (data == null) throw StateError('No se pudo consultar el conteo.');
+    return data;
   }
 
-  Future<Map<int, String>> _loadReconciliationStatuses(
-    int sucursalId,
-  ) async {
-    final response = await _apiClient.get<List<Map<String, dynamic>>>(
-      '/api/v1/inventario/administracion',
-      (json) => (json as List? ?? const <Object>[])
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList(growable: false),
-      queryParameters: <String, dynamic>{
-        'sucursalId': sucursalId,
-      },
-    );
+  List<Map<String, dynamic>> _resumenRows(Map<String, dynamic> data) =>
+      (data['registros'] as List? ?? const []).whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row)).toList();
 
-    final result = <int, String>{};
-    for (final row in response.data ?? const <Map<String, dynamic>>[]) {
-      final rawId = row['conteo_id'];
-      final id = rawId is num
-          ? rawId.toInt()
-          : int.tryParse(rawId?.toString() ?? '');
-      if (id == null) continue;
-      result[id] = (row['estado']?.toString() ?? '').trim().toUpperCase();
+  List<InventarioResponseModel> _resumenRegistros(Map<String, dynamic> data) =>
+      _resumenRows(data).map(InventarioResponseModel.fromJson).toList();
+
+  Map<int, String> _resumenEstados(Map<String, dynamic> data) => {
+    for (final row in _resumenRows(data))
+      if (row['invtId'] is num)
+        (row['invtId'] as num).toInt(): (row['estado']?.toString() ?? '').toUpperCase(),
+  };
+
+  Future<ProductosResponseModel?> refrescarProducto(ProductosResponseModel product) async {
+    final branch = state.sucursalId;
+    final id = product.prodId;
+    final generation = _loadGeneration;
+    if (branch == null || id == null || state.loading || product.sucuId != branch) return null;
+    try {
+      final data = await _loadResumen(branch, productId: id);
+      if (!mounted || state.sucursalId != branch || generation != _loadGeneration) return null;
+      final jornada = (data['reinicio_id'] as num).toInt();
+      if (jornada != state.reinicioId) {
+        await load(sucursalId: branch);
+        if (mounted) state = state.copyWith(failure: const ValidationFailure('Se inició un nuevo conteo. Selecciona nuevamente el producto.'));
+        return null;
+      }
+      final corte = (data['ultimo_conteo_id'] as num).toInt();
+      final actual = ProductosResponseModel.fromJson({
+        ...product.toJson(), 'inventarioActual': data['stockActual'],
+      });
+      final records = _resumenRegistros(data);
+      final recent = _latestPhysicalCounts(records)[id];
+      final today = _latestRecordsToday(records.where((r) => (r.invtId ?? 0) > corte).toList())[id];
+      final last = {...state.ultimosConteos}..remove(id);
+      final daily = {...state.registrosHoy}..remove(id);
+      final pending = {...state.conteosPendientes}..remove(id);
+      if (recent != null) {
+        last[id] = recent;
+        if ((recent.invtId ?? 0) > corte && recent.invtOrigen == 'CONTEO_FISICO' &&
+            _resumenEstados(data)[recent.invtId] == 'PENDIENTE' &&
+            ((recent.invtCantidad ?? 0) - (actual.inventarioActual ?? 0)).abs() > 0.0001) {
+          pending[id] = recent;
+        }
+      }
+      if (today != null) daily[id] = today;
+      state = state.copyWith(
+        productos: [for (final p in state.productos) if (p.prodId == id) actual else p],
+        ultimosConteos: last, registrosHoy: daily, conteosPendientes: pending,
+        ultimoConteoEn: _latestCountDate(last.values), actualizadoEn: DateTime.now(),
+        clearFailure: true,
+      );
+      return actual;
+    } catch (error) {
+      if (mounted && generation == _loadGeneration) state = state.copyWith(failure: ErrorMapper.map(error));
+      return null;
     }
-    return result;
   }
 
   Map<int, InventarioResponseModel> _latestPhysicalCounts(

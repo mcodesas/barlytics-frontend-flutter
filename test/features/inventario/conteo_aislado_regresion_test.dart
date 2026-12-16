@@ -19,7 +19,7 @@ void main() {
     // antes de abrir nuevamente el registro de un producto.
     expect(
       code,
-      contains('await ref.read(inventarioConteoProvider.notifier).load();'),
+      contains('refrescarProducto(product)'),
     );
   });
 

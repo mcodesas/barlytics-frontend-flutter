@@ -33,11 +33,11 @@ void main() {
           'last': true,
         };
       } else if (options.method == 'GET' &&
-          options.path.endsWith('/inventario/sucursal/7')) {
-        data = records;
-      } else if (options.method == 'GET' &&
-          options.path.endsWith('/inventario/administracion')) {
-        data = [{'conteo_id': 100, 'estado': 'SINCRONIZADO'}];
+          options.path.endsWith('/inventario/sucursal/7/resumen-conteo')) {
+        data = {'reinicio_id': reinicioId, 'ultimo_conteo_id': corte,
+          'stockActual': 29, 'registros': [
+            {...records.last, 'estado': records.last['invtId'] == 100 ? 'SINCRONIZADO' : 'PENDIENTE'}
+          ]};
       } else if (options.path.contains('/reinicio-conteo')) {
         if (options.method == 'POST') {
           reinicioId++;
