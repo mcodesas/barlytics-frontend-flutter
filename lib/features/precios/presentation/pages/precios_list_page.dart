@@ -330,6 +330,7 @@ class _PreciosListPageState extends ConsumerState<PreciosListPage> {
       sucuId: product.sucuId,
       precEstado: 1,
       precValorVenta: product.precioVentaVigente,
+      precValorVentaPresentacion: product.precioVentaPresentacionVigente,
       precValorCompra: product.precioCompraVigente,
       precAplicaImpuesto: product.precioAplicaImpuesto,
       precPorcentajeImpuesto: product.precioPorcentajeImpuesto,
@@ -595,6 +596,8 @@ class _PreciosListPageState extends ConsumerState<PreciosListPage> {
               'sucuId': branchId,
               'precEstado': 1,
               'precValorVenta': sale,
+              'ventaPorPresentacion': draft.canSellPresentation && draft.presentationSaleValue != null,
+              'precValorVentaPresentacion': draft.canSellPresentation ? draft.presentationSaleValue : null,
               'precValorCompra': purchase,
               'precFechaInicia': DateTime.now().toIso8601String(),
               'precAplicaImpuesto': appliesTax,
@@ -1320,7 +1323,8 @@ class _PriceProductsTable extends StatelessWidget {
                 columns: const [
                   DataColumn(label: Text('Producto')),
                   DataColumn(label: Text('Compra')),
-                  DataColumn(label: Text('Venta')),
+                  DataColumn(label: Text('Venta unidad')),
+                  DataColumn(label: Text('Venta presentación')),
                   DataColumn(label: Text('Presentación compra')),
                   DataColumn(label: Text('Costo unitario')),
                   DataColumn(label: Text('Margen')),
@@ -1457,6 +1461,25 @@ class _PriceProductsTable extends StatelessWidget {
                               }
                             },
                           ),
+                        ),
+                      ),
+                      DataCell(
+                        SizedBox(
+                          width: 150,
+                          child: draft.canSellPresentation
+                              ? _MoneyField(
+                                  label: draft.purchasePresentation,
+                                  controller: draft.presentationSaleController,
+                                  palette: palette,
+                                  accentColor: palette.success,
+                                  onChanged: (_) => onChanged(),
+                                  onSubmitted: (_) {
+                                    if (draft.validationMessage == null) {
+                                      onSave(product, currentPrice);
+                                    }
+                                  },
+                                )
+                              : const Text('—'),
                         ),
                       ),
                       DataCell(
@@ -1946,6 +1969,24 @@ class _PriceProductCard extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (draft.canSellPresentation) ...[
+                    const SizedBox(height: 8),
+                    _MoneyField(
+                      label: 'Venta por ${draft.purchasePresentation} (opcional)',
+                      controller: draft.presentationSaleController,
+                      palette: palette,
+                      accentColor: palette.success,
+                      onChanged: (_) => onChanged(),
+                      onSubmitted: (_) {
+                        if (draft.validationMessage == null) {
+                          onSave();
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 4),
+                    Text('Déjalo vacío para vender únicamente por unidad.',
+                      style: TextStyle(color: palette.textSecondary, fontSize: 11)),
+                  ],
                   if (purchaseUnits != null) ...[
                     const SizedBox(height: 7),
                     _PurchaseUnitCostSummary(
@@ -2287,6 +2328,9 @@ class _ProductImage extends StatelessWidget {
 class _PriceDraft {
   _PriceDraft({
     required this.saleController,
+    required this.presentationSaleController,
+    required this.originalPresentationSale,
+    required this.unitBase,
     required this.purchaseController,
     required this.unitsController,
     required this.presentationController,
@@ -2306,6 +2350,9 @@ class _PriceDraft {
   ) =>
       _PriceDraft(
         saleController: TextEditingController(text: _editableNumber(price?.precValorVenta)),
+        presentationSaleController: TextEditingController(text: _editableNumber(price?.precValorVentaPresentacion)),
+        originalPresentationSale: price?.precValorVentaPresentacion,
+        unitBase: (product.prodUnidadBase ?? 'UND').trim().toUpperCase(),
         purchaseController: TextEditingController(text: _editableNumber(price?.precValorCompra)),
         unitsController: TextEditingController(text: _editableNumber(product.prodCantidadCompra)),
         presentationController:
@@ -2321,6 +2368,9 @@ class _PriceDraft {
       );
 
   final TextEditingController saleController;
+  final TextEditingController presentationSaleController;
+  double? originalPresentationSale;
+  String unitBase;
   final TextEditingController purchaseController;
   final TextEditingController unitsController;
   final TextEditingController presentationController;
@@ -2337,6 +2387,9 @@ class _PriceDraft {
   bool get isInput => controlType == 'INSUMO';
 
   double? get saleValue => _parseMoney(saleController.text);
+  double? get presentationSaleValue => _parseMoney(presentationSaleController.text);
+  bool get canSellPresentation => purchaseByQuantity && controlType == 'NORMAL' &&
+      unitBase == 'UND';
   double? get purchaseValue => _parseMoney(purchaseController.text);
   double? get purchaseUnits => _parseMoney(unitsController.text);
   String get purchasePresentation {
@@ -2346,6 +2399,7 @@ class _PriceDraft {
 
   bool get isDirty =>
       !_sameNumber(saleValue, originalSale) ||
+      !_sameNumber(presentationSaleValue, originalPresentationSale) ||
       !_sameNumber(purchaseValue, originalPurchase) ||
       purchaseByQuantity != originalPurchaseByQuantity ||
       !_sameNumber(purchaseUnits, originalPurchaseUnits) ||
@@ -2360,6 +2414,16 @@ class _PriceDraft {
       return 'El precio de venta debe ser mayor que cero.';
     }
     if (purchaseValue == null || purchaseValue! <= 0) return 'El precio de compra debe ser mayor que cero.';
+    if (canSellPresentation && presentationSaleController.text.trim().isNotEmpty) {
+      final amount = presentationSaleValue;
+      final units = purchaseUnits;
+      if (amount == null || !amount.isFinite || amount <= 0 || amount % 1 != 0) {
+        return 'El precio de venta de la presentación debe ser un valor entero positivo.';
+      }
+      if (units == null || !units.isFinite || units <= 1 || units % 1 != 0 || units >= 1000000000) {
+        return 'Para vender la presentación indica una cantidad entera de unidades mayor que 1.';
+      }
+    }
     if (purchaseByQuantity) {
       if (purchaseUnits == null || purchaseUnits! <= 1) {
         return 'Indica cuántas unidades trae la compra; debe ser mayor que 1.';
@@ -2375,6 +2439,7 @@ class _PriceDraft {
     purchaseByQuantity = value;
     if (!value) {
       unitsController.clear();
+      presentationSaleController.clear();
       presentationController.clear();
     } else {
       if (unitsController.text.trim().isEmpty) unitsController.text = '2';
@@ -2392,6 +2457,7 @@ class _PriceDraft {
 
   void reset() {
     saleController.text = _editableNumber(originalSale);
+    presentationSaleController.text = _editableNumber(originalPresentationSale);
     purchaseController.text = _editableNumber(originalPurchase);
     purchaseByQuantity = originalPurchaseByQuantity;
     unitsController.text = _editableNumber(originalPurchaseUnits);
@@ -2403,6 +2469,8 @@ class _PriceDraft {
     ProductosResponseModel product,
   ) {
     originalSale = price?.precValorVenta;
+    originalPresentationSale = price?.precValorVentaPresentacion;
+    unitBase = (product.prodUnidadBase ?? 'UND').trim().toUpperCase();
     originalPurchase = price?.precValorCompra;
     originalPurchaseByQuantity = (product.prodCompraPorCantidad ?? 0) == 1;
     originalPurchaseUnits = product.prodCantidadCompra;
@@ -2418,6 +2486,7 @@ class _PriceDraft {
     required double purchase,
   }) {
     originalSale = price?.precValorVenta ?? sale;
+    originalPresentationSale = price?.precValorVentaPresentacion;
     originalPurchase = price?.precValorCompra ?? purchase;
     originalPurchaseByQuantity = purchaseByQuantity;
     originalPurchaseUnits = purchaseByQuantity ? purchaseUnits : null;
@@ -2429,6 +2498,7 @@ class _PriceDraft {
 
   void dispose() {
     saleController.dispose();
+    presentationSaleController.dispose();
     purchaseController.dispose();
     unitsController.dispose();
     presentationController.dispose();

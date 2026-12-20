@@ -5,6 +5,8 @@ class PreciosRequestModel {
     this.precFechaInicia,
     this.precValorCompra,
     this.precValorVenta,
+    this.precValorVentaPresentacion,
+    this.ventaPorPresentacion,
     this.prodId,
     this.sucuId,
     this.precFechaFinaliza,
@@ -20,6 +22,8 @@ class PreciosRequestModel {
   final String? precFechaInicia;
   final double? precValorCompra;
   final double? precValorVenta;
+  final double? precValorVentaPresentacion;
+  final bool? ventaPorPresentacion;
   final int? prodId;
   final int? sucuId;
   final String? precFechaFinaliza;
@@ -35,6 +39,8 @@ class PreciosRequestModel {
         precFechaInicia: json['precFechaInicia']?.toString(),
         precValorCompra: (json['precValorCompra'] as num?)?.toDouble(),
         precValorVenta: (json['precValorVenta'] as num?)?.toDouble(),
+        precValorVentaPresentacion: (json['precValorVentaPresentacion'] as num?)?.toDouble(),
+        ventaPorPresentacion: json['ventaPorPresentacion'] as bool?,
         prodId: (json['prodId'] as num?)?.toInt(),
         sucuId: (json['sucuId'] as num?)?.toInt(),
         precFechaFinaliza: json['precFechaFinaliza']?.toString(),
@@ -51,6 +57,8 @@ class PreciosRequestModel {
         if (precFechaInicia != null) 'precFechaInicia': precFechaInicia,
         if (precValorCompra != null) 'precValorCompra': precValorCompra,
         if (precValorVenta != null) 'precValorVenta': precValorVenta,
+        if (precValorVentaPresentacion != null) 'precValorVentaPresentacion': precValorVentaPresentacion,
+        if (ventaPorPresentacion != null) 'ventaPorPresentacion': ventaPorPresentacion,
         if (prodId != null) 'prodId': prodId,
         if (sucuId != null) 'sucuId': sucuId,
         if (precFechaFinaliza != null) 'precFechaFinaliza': precFechaFinaliza,
