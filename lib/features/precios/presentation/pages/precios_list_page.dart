@@ -324,17 +324,7 @@ class _PreciosListPageState extends ConsumerState<PreciosListPage> {
 
   PreciosResponseModel? _priceFromProduct(ProductosResponseModel product) {
     if (product.precioVigenteId == null) return null;
-    return PreciosResponseModel(
-      precId: product.precioVigenteId,
-      prodId: product.prodId,
-      sucuId: product.sucuId,
-      precEstado: 1,
-      precValorVenta: product.precioVentaVigente,
-      precValorVentaPresentacion: product.precioVentaPresentacionVigente,
-      precValorCompra: product.precioCompraVigente,
-      precAplicaImpuesto: product.precioAplicaImpuesto,
-      precPorcentajeImpuesto: product.precioPorcentajeImpuesto,
-    );
+    return PreciosResponseModel.desdeProducto(product);
   }
 
   void _synchronizeDrafts(

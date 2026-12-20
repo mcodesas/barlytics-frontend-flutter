@@ -13,8 +13,12 @@ void main() {
     const producto = ProductosResponseModel(
       prodId: 7, sucuId: 1, prodCompraPorCantidad: 1,
       prodCantidadCompra: 24, prodPresentacionCompra: 'Canasta',
+      precioVigenteId: 10, precioVentaVigente: 3000, precioVentaPresentacionVigente: 65000,
     );
     expect(precio.precioPresentacionPara(producto), 65000);
+    final listado = PreciosResponseModel.desdeProducto(producto);
+    expect(listado.precioPresentacionPara(producto), 65000);
+    expect(listado.precValorVenta, 3000);
     for (final cambios in [
       {'precCantidadPresentacion': 30},
       {'precNombrePresentacion': 'Caja'},

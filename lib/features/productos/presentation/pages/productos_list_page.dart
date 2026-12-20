@@ -5892,7 +5892,10 @@ class _ProductEditBottomSheetState extends State<_ProductEditBottomSheet> {
                             value: _purchaseByQuantity,
                             onChanged: _saving
                                 ? null
-                                : (value) => setState(() => _purchaseByQuantity = value),
+                                : (value) => setState(() {
+                                    _purchaseByQuantity = value;
+                                    if (!value) _presentationPriceController.clear();
+                                  }),
                             title: Text(
                               'Compra por paquete o presentación',
                               style: TextStyle(
