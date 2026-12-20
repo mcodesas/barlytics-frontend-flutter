@@ -168,6 +168,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       final response = await client.get<ProductosResponseModel>(
         '/api/v1/productos/$id',
         (json) => ProductosResponseModel.fromJson(Map<String, dynamic>.from(json as Map)),
+        queryParameters: {'sucursalId': _sucursalId},
       );
       final product = response.data;
       if (product == null || product.prodId != id || product.sucuId == null) {
@@ -2089,6 +2090,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       final persisted = await apiClient.get<ProductosResponseModel>(
         '/api/v1/productos/$savedProductId',
         (json) => ProductosResponseModel.fromJson(Map<String, dynamic>.from(json as Map)),
+        queryParameters: {'sucursalId': savedSucursalId},
       );
       final verified = persisted.data;
       if (verified == null ||
