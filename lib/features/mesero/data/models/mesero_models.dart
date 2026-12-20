@@ -172,6 +172,11 @@ class MeseroProductoModel {
   double unidadesBase(double cantidad) =>
       porPresentacion ? cantidad * cantidadPresentacion! : cantidad;
 
+  bool coincidePresentacion(String query) =>
+      precioVentaPresentacion != null &&
+      ((nombrePresentacion ?? '').toLowerCase().contains(query) ||
+          precioVentaPresentacion.toString().contains(query));
+
   MeseroProductoModel? get opcionPresentacion {
     final factor = cantidadPresentacion;
     final precio = precioVentaPresentacion;

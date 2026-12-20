@@ -75,8 +75,10 @@ class MeseroRemoteDataSource {
     );
   }
 
+  bool get catalogoVigente => _productosCache != null && _isFresh(_productosCachedAt);
+
   Future<List<MeseroProductoModel>> listarProductos({bool forceRefresh = false}) async {
-    if (!forceRefresh && _isFresh(_productosCachedAt) && _productosCache != null) {
+    if (!forceRefresh && catalogoVigente) {
       return _productosCache!;
     }
 
@@ -305,14 +307,20 @@ class MeseroRemoteDataSource {
   }) async {
     final path = ApiPaths.meseroAgregarProductoCuenta(cuentaId);
     final lote = productos.length > 1;
-    final response = await _apiClient.post<MeseroVentaModel>(
-      lote ? '$path/lote' : path,
-      lote
-          ? {'productos': productos.map((linea) => linea.toJson()).toList()}
-          : productos.single.toJson(),
-      (json) => MeseroVentaModel.fromJson(Map<String, dynamic>.from(json as Map)),
-    );
-    return response.data!;
+    try {
+      final response = await _apiClient.post<MeseroVentaModel>(
+        lote ? '$path/lote' : path,
+        lote
+            ? {'productos': productos.map((linea) => linea.toJson()).toList()}
+            : productos.single.toJson(),
+        (json) => MeseroVentaModel.fromJson(Map<String, dynamic>.from(json as Map)),
+      );
+      return response.data!;
+    } catch (_) {
+      // En el siguiente intento se consulta de nuevo el catálogo de la sucursal.
+      _productosCachedAt = null;
+      rethrow;
+    }
   }
 
   Future<MeseroVentaModel> actualizarCantidadProductoCuenta({

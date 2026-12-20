@@ -48,6 +48,20 @@ class PreciosResponseModel {
   final String? precRegistradoPor;
   final String? precFechaCambio;
 
+  factory PreciosResponseModel.desdeProducto(ProductosResponseModel product) => PreciosResponseModel(
+      precId: product.precioVigenteId,
+      prodId: product.prodId,
+      sucuId: product.sucuId,
+      precEstado: 1,
+      precValorVenta: product.precioVentaVigente,
+      precValorVentaPresentacion: product.precioVentaPresentacionVigente,
+      precCantidadPresentacion: product.precioVentaPresentacionVigente == null ? null : product.prodCantidadCompra,
+      precNombrePresentacion: product.precioVentaPresentacionVigente == null ? null : product.prodPresentacionCompra,
+      precValorCompra: product.precioCompraVigente,
+      precAplicaImpuesto: product.precioAplicaImpuesto,
+      precPorcentajeImpuesto: product.precioPorcentajeImpuesto,
+    );
+
   factory PreciosResponseModel.fromJson(Map<String, dynamic> json) => PreciosResponseModel(
         precId: (json['precId'] as num?)?.toInt(),
         prodId: (json['prodId'] as num?)?.toInt(),

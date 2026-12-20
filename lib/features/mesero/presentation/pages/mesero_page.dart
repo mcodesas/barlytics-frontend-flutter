@@ -385,6 +385,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
   }
 
   Future<void> _reload() async {
+    _dataSource.invalidateCatalogCache();
     final future = _load();
     setState(() {
       _future = future;
@@ -535,7 +536,8 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
           marcaProducto.toLowerCase().contains(query) ||
           tipoId.contains(query) ||
           marcaId.contains(query) ||
-          precio.contains(query);
+          precio.contains(query) ||
+          producto.coincidePresentacion(query);
       final matchesTipo = tipo.isEmpty || tipoProducto.toLowerCase() == tipo;
       final matchesMarca = marca.isEmpty || marcaProducto.toLowerCase() == marca;
       return matchesText && matchesTipo && matchesMarca;
@@ -2997,7 +2999,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
       return;
     }
 
-    if (_productos.isEmpty) {
+    if (_productos.isEmpty || !_dataSource.catalogoVigente) {
       setState(() => _processing = true);
       try {
         final productos = await _dataSource.listarProductos();
@@ -3036,7 +3038,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
       cantidadesPedidasHoy,
     );
 
-    final panel = _AgregarProductosOverlayPanel(
+    final panel = PanelAgregarProductos(
       cuenta: cuenta,
       productos: productosOrdenados,
       cantidadesPedidasHoy: cantidadesPedidasHoy,
@@ -3447,7 +3449,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
   }
 
   Future<void> _mostrarVentaDirectaRapida(MeseroVentaModel venta) async {
-    if (_productos.isEmpty) {
+    if (_productos.isEmpty || !_dataSource.catalogoVigente) {
       setState(() => _processing = true);
       try {
         final productos = await _dataSource.listarProductos();
@@ -3507,7 +3509,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
     final productosOrdenados = _ordenarProductosPorPedidosHoy(_productos, cantidadesPedidasHoy);
 
     final cuentaDirecta = cuenta!;
-    final panel = _AgregarProductosOverlayPanel(
+    final panel = PanelAgregarProductos(
       cuenta: cuentaDirecta,
       productos: productosOrdenados,
       cantidadesPedidasHoy: cantidadesPedidasHoy,
@@ -3894,7 +3896,8 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
               final descripcion = (producto.descripcion ?? '').toLowerCase();
               final id = (producto.prodId?.toString() ?? '').toLowerCase();
               final precio = (producto.precioVenta?.toString() ?? '').toLowerCase();
-              return nombre.contains(query) || descripcion.contains(query) || id.contains(query) || precio.contains(query);
+              return nombre.contains(query) || descripcion.contains(query) || id.contains(query) ||
+                  precio.contains(query) || producto.coincidePresentacion(query);
             }).toList(growable: false);
           }
 
@@ -20528,8 +20531,8 @@ class _SumarCantidadProductoDialogState extends ConsumerState<_SumarCantidadProd
   }
 }
 
-class _AgregarProductosOverlayPanel extends ConsumerStatefulWidget {
-  const _AgregarProductosOverlayPanel({
+class PanelAgregarProductos extends ConsumerStatefulWidget {
+  const PanelAgregarProductos({
     required this.cuenta,
     required this.productos,
     required this.cantidadesPedidasHoy,
@@ -20556,10 +20559,10 @@ class _AgregarProductosOverlayPanel extends ConsumerStatefulWidget {
   final Future<MeseroVentaModel?> Function(MeseroDetalleProductoModel producto)? onDescuentoProductoExistente;
 
   @override
-  ConsumerState<_AgregarProductosOverlayPanel> createState() => _AgregarProductosOverlayPanelState();
+  ConsumerState<PanelAgregarProductos> createState() => _PanelAgregarProductosState();
 }
 
-class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductosOverlayPanel> {
+class _PanelAgregarProductosState extends ConsumerState<PanelAgregarProductos> {
   final TextEditingController _busquedaController = TextEditingController();
   // Las opciones conservan su identidad al buscar, reordenar o editar la selección.
   late final _presentaciones = <MeseroProductoModel, MeseroProductoModel>{
@@ -20612,6 +20615,7 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
           descripcion.contains(query) ||
           marca.contains(query) ||
           categoria.contains(query) ||
+          producto.coincidePresentacion(query) ||
           codigo.contains(query);
     }).toList(growable: false);
 
@@ -20818,9 +20822,12 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
                 ],
         ),
         clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        child: LayoutBuilder(builder: (context, constraints) {
+          final alturaMinima = widget.ventaDirectaRapida && _cuentaActual.productos.isNotEmpty
+              ? 860.0
+              : widget.ventaDirectaRapida ? 760.0 : 530.0;
+          final usarScroll = constraints.maxHeight < alturaMinima;
+          final cabecera = <Widget>[
             if (mobile)
               Center(
                 child: Container(
@@ -20837,10 +20844,31 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
             if (widget.ventaDirectaRapida) _buildVentaDirectaSelectionTray(palette),
             _buildSearchAndFilters(palette),
             Divider(height: 1, color: palette.cardBorder),
-            Expanded(child: _buildContenidoProductos(palette, productos)),
-            _buildFooter(palette, nombreCuenta),
-          ],
-        ),
+          ];
+          final pie = _buildFooter(palette, nombreCuenta);
+          // Si el teclado reduce la altura disponible, la cabecera comparte
+          // el desplazamiento del catálogo y los botones siguen accesibles.
+          final desplazarPie = constraints.maxHeight < 400;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!usarScroll) ...cabecera,
+              Expanded(
+                child: CustomScrollView(
+                  slivers: [
+                    if (usarScroll) SliverList.list(children: cabecera),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 22),
+                      sliver: _buildContenidoProductos(palette, productos),
+                    ),
+                    if (desplazarPie) SliverToBoxAdapter(child: pie),
+                  ],
+                ),
+              ),
+              if (!desplazarPie) pie,
+            ],
+          );
+        }),
       ),
     );
   }
@@ -20893,7 +20921,7 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
                     const SizedBox(height: 1),
                     Text(
                       tieneItems
-                          ? '${existentes.length + seleccionados.length} productos visibles en la selección'
+                          ? '${existentes.length + seleccionados.length} ${existentes.length + seleccionados.length == 1 ? 'renglón' : 'renglones'} en la selección'
                           : 'Toca + en un producto y aparecerá aquí inmediatamente.',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -21117,11 +21145,11 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
 
   Widget _buildContenidoProductos(AppPalette palette, List<MeseroProductoModel> productos) {
     final existentes = _cuentaActual.productos;
-    if (!widget.ventaDirectaRapida && productos.isEmpty) return _buildEmpty(palette);
-    if (widget.ventaDirectaRapida && productos.isEmpty && existentes.isEmpty) return _buildEmpty(palette);
+    if (productos.isEmpty && (!widget.ventaDirectaRapida || existentes.isEmpty)) {
+      return SliverToBoxAdapter(child: _buildEmpty(palette));
+    }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 22),
+    return SliverList.list(
       children: [
         if (widget.ventaDirectaRapida && existentes.isNotEmpty) ...[
           Row(
@@ -21484,7 +21512,7 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
     final cantidad = _cantidades[producto] ?? 0.0;
     final empaques = _cantidades[presentacion] ?? 0.0;
     final cantidadActual = _cantidadActualEnCuenta(producto);
-    final cantidadPedidaHoy = widget.cantidadesPedidasHoy[producto.prodId] ?? 0;
+    final cantidadPedidaHoy = widget.cantidadesPedidasHoy[producto.prodId] ?? 0.0;
     final selected = cantidad > 0 || empaques > 0;
     final marca = (producto.marcaNombre ?? '').trim();
     final tipo = (producto.tipoProductoNombre ?? '').trim();
@@ -21652,6 +21680,7 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
     double cantidad,
   ) {
     return Container(
+      key: ValueKey('cantidad-${producto.prodId}-${producto.porPresentacion ? 'presentacion' : 'unidad'}'),
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: palette.surface.withOpacity(0.88),
@@ -21733,13 +21762,11 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      widget.ventaDirectaRapida
-                          ? (hasSelection
-                              ? '$_totalProductos productos seleccionados · Total ${CurrencyUtils.format(totalProyectado)}'
-                              : '${_cuentaActual.productos.length} productos en la venta')
-                          : (hasSelection
-                              ? '$_totalProductos ${_totalProductos == 1 ? 'producto' : 'productos'} · ${_formatCantidadGeneral(_totalUnidades)} unidades'
-                              : 'Selecciona los productos del pedido'),
+                      hasSelection
+                          ? '$_totalProductos ${_totalProductos == 1 ? 'producto' : 'productos'} · ${_formatCantidadGeneral(_totalUnidades)} unidades'
+                          : widget.ventaDirectaRapida
+                              ? '${_cuentaActual.productos.length} productos en la venta'
+                              : 'Selecciona los productos del pedido',
                       style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w900),
                     ),
                     const SizedBox(height: 3),
