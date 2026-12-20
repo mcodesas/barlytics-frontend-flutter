@@ -41,7 +41,10 @@ Future<List<Map<String, dynamic>>> _abrir(WidgetTester tester, Widget pagina, Si
     if (path.endsWith('/productos/page')) {
       data = {'content': [_producto], 'totalElements': 1, 'totalPages': 1, 'page': 0, 'size': 12};
     } else if (path.endsWith('/productos/7')) {
-      data = _producto;
+      // Otra sucursal usa el mismo código con un empaque diferente.
+      data = options.method == 'GET' && options.queryParameters['sucursalId'] != 1
+          ? {..._producto, 'sucuId': 2, 'prodCantidadCompra': 6}
+          : _producto;
     } else if (path.endsWith('/gastro')) {
       data = {'tipoControl': 'NORMAL', 'unidadBase': 'UND'};
     } else if (path.contains('/precios/producto/')) {

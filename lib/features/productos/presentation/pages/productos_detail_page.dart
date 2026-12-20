@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/theme/app_palette.dart';
+import '../../../../core/branch/branch_scope_provider.dart';
 import '../../../../core/widgets/app_empty_view.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_loader.dart';
@@ -34,6 +35,7 @@ class ProductosDetailPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = ref.watch(selectedAppPaletteProvider);
     final productId = _productId;
+    final sucursalId = ref.watch(branchScopeProvider).activeBranchId;
     final productosState = ref.watch(productosProvider);
     final inventarioState = ref.watch(inventarioProvider);
     final preciosState = ref.watch(preciosProvider);
@@ -55,7 +57,8 @@ class ProductosDetailPage extends ConsumerWidget {
         sucursalesState.failure;
 
     final producto = _firstOrNull(
-      productosState.items.where((item) => item.prodId == productId),
+      productosState.items.where((item) =>
+          item.prodId == productId && (sucursalId == null || item.sucuId == sucursalId)),
     );
 
     if (loading && producto == null) {
