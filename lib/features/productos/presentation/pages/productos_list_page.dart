@@ -489,6 +489,7 @@ class _ProductosListPageState extends ConsumerState<ProductosListPage> {
     }
 
     final productBody = Map<String, dynamic>.from(body);
+    final presentationPrice = (productBody.remove('_uiPrecioVentaPresentacion') as num?)?.toDouble();
     final salePrice = (productBody.remove('_uiPrecioVenta') as num?)?.toDouble();
     final purchasePrice =
         (productBody.remove('_uiPrecioCompra') as num?)?.toDouble();
@@ -589,8 +590,10 @@ class _ProductosListPageState extends ConsumerState<ProductosListPage> {
             'prodId': productId,
             'sucuId': branchId,
             'precEstado': 1,
-            'precValorVenta': salePrice,
-            'precValorCompra': purchasePrice,
+            'precValorVenta': salePrice.toInt(),
+            'ventaPorPresentacion': presentationPrice != null,
+            'precValorVentaPresentacion': presentationPrice?.toInt(),
+            'precValorCompra': purchasePrice.toInt(),
             'precFechaInicia': DateTime.now().toIso8601String(),
             'precFechaFinaliza': null,
             'precAplicaImpuesto': appliesTax,
@@ -604,6 +607,7 @@ class _ProductosListPageState extends ConsumerState<ProductosListPage> {
         final price = priceResponse.data;
         if (price == null) throw StateError('No se confirmó el precio actualizado.');
         metrics.addAll({'precioVigenteId': price.precId, 'precioVentaVigente': price.precValorVenta,
+          'precioVentaPresentacionVigente': price.precValorVentaPresentacion,
           'precioCompraVigente': price.precValorCompra, 'precioAplicaImpuesto': price.precAplicaImpuesto,
           'precioPorcentajeImpuesto': price.precPorcentajeImpuesto});
       }
@@ -4751,6 +4755,16 @@ class _PriceHistoryTile extends StatelessWidget {
               ),
             ],
           ),
+          if (price.precValorVentaPresentacion != null) ...[
+            const SizedBox(height: 10),
+            _PriceHistoryValue(
+              label: '${price.precNombrePresentacion} x${price.precCantidadPresentacion?.toInt()}',
+              value: _formatNumber(price.precValorVentaPresentacion),
+              icon: Icons.inventory_2_outlined,
+              color: palette.success,
+              palette: palette,
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [
@@ -5257,6 +5271,9 @@ class _ProductEditBottomSheetState extends State<_ProductEditBottomSheet> {
   late final TextEditingController _minimumController;
   late final TextEditingController _maximumController;
   late final TextEditingController _salePriceController;
+  late final TextEditingController _presentationPriceController;
+  bool get _canSellPresentation =>
+      _purchaseByQuantity && _controlType == 'NORMAL' && _baseUnit == 'UND';
   late final TextEditingController _purchasePriceController;
   int? _typeId;
   int? _brandId;
@@ -5285,6 +5302,11 @@ class _ProductEditBottomSheetState extends State<_ProductEditBottomSheet> {
     );
     _maximumController = TextEditingController(
       text: item.prodStockMaximo == null ? '' : _editableNumber(item.prodStockMaximo!),
+    );
+    _presentationPriceController = TextEditingController(
+      text: item.precioVentaPresentacionVigente == null
+          ? ''
+          : _editableNumber(item.precioVentaPresentacionVigente!),
     );
     _salePriceController = TextEditingController(
       text: item.precioVentaVigente == null
@@ -5318,6 +5340,7 @@ class _ProductEditBottomSheetState extends State<_ProductEditBottomSheet> {
     _minimumController.dispose();
     _maximumController.dispose();
     _salePriceController.dispose();
+    _presentationPriceController.dispose();
     _purchasePriceController.dispose();
     super.dispose();
   }
@@ -5386,7 +5409,16 @@ class _ProductEditBottomSheetState extends State<_ProductEditBottomSheet> {
     final purchaseRaw = _purchasePriceController.text.trim();
     final salePrice = _parseNullable(saleRaw);
     final purchasePrice = _parseNullable(purchaseRaw);
-    final noPriceRequested = saleRaw.isEmpty &&
+    final presentationRaw = _canSellPresentation ? _presentationPriceController.text : '';
+    final presentationPrice = _parseNullable(presentationRaw);
+    final presentationError = presentationRaw.trim().isEmpty
+        ? null
+        : validarVentaPresentacion(presentationPrice, purchaseQuantity);
+    if (presentationError != null) {
+      _showMessage(presentationError);
+      return;
+    }
+    final noPriceRequested = saleRaw.isEmpty && presentationRaw.isEmpty &&
         purchaseRaw.isEmpty &&
         item.precioVentaVigente == null &&
         item.precioCompraVigente == null;
@@ -5452,15 +5484,16 @@ class _ProductEditBottomSheetState extends State<_ProductEditBottomSheet> {
         'prodStockMinimo': minimum,
         'prodStockMaximo': maximum,
         '_uiPrecioVenta': salePrice,
+        '_uiPrecioVentaPresentacion': presentationPrice,
         '_uiPrecioCompra': purchasePrice,
         '_uiPrecioCambio': !noPriceRequested &&
             salePrice != null &&
             purchasePrice != null &&
-            _priceChanged(
-              item,
-              salePrice,
-              purchasePrice,
-            ),
+            (_priceChanged(item, salePrice, purchasePrice) ||
+                item.precioVentaPresentacionVigente != presentationPrice ||
+                (presentationPrice != null &&
+                    (item.prodCantidadCompra != purchaseQuantity ||
+                        item.prodPresentacionCompra != _purchasePresentationController.text.trim()))),
       },
     );
     if (!mounted) return;
@@ -5883,6 +5916,7 @@ class _ProductEditBottomSheetState extends State<_ProductEditBottomSheet> {
                                     builder: (context, constraints) {
                                       final quantityField = TextFormField(
                                         controller: _purchaseQuantityController,
+                                        onChanged: (_) => _presentationPriceController.clear(),
                                         enabled: !_saving,
                                         inputFormatters: InputConstraints.decimalFormatters(integerDigits: 13, fractionDigits: 2),
                                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -5893,6 +5927,7 @@ class _ProductEditBottomSheetState extends State<_ProductEditBottomSheet> {
                                       );
                                       final presentationField = TextFormField(
                                         controller: _purchasePresentationController,
+                                        onChanged: (_) => _presentationPriceController.clear(),
                                         enabled: !_saving,
                                         maxLength: 60,
                                         buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
@@ -5926,6 +5961,19 @@ class _ProductEditBottomSheetState extends State<_ProductEditBottomSheet> {
                                   ),
                                 ),
                         ),
+                        if (_canSellPresentation) ...[
+                          const SizedBox(height: 10),
+                          TextFormField(
+                            controller: _presentationPriceController,
+                            enabled: !_saving,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: InputConstraints.decimalFormatters(integerDigits: 15, fractionDigits: 0),
+                            decoration: const InputDecoration(
+                              labelText: 'Venta por presentación (opcional)',
+                              prefixIcon: Icon(Icons.sell_outlined),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 10),
                         LayoutBuilder(
                           builder: (context, constraints) {

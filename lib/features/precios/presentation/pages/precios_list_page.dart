@@ -595,10 +595,10 @@ class _PreciosListPageState extends ConsumerState<PreciosListPage> {
               'prodId': productId,
               'sucuId': branchId,
               'precEstado': 1,
-              'precValorVenta': sale,
+              'precValorVenta': sale.toInt(),
               'ventaPorPresentacion': draft.canSellPresentation && draft.presentationSaleValue != null,
-              'precValorVentaPresentacion': draft.canSellPresentation ? draft.presentationSaleValue : null,
-              'precValorCompra': purchase,
+              'precValorVentaPresentacion': draft.canSellPresentation ? draft.presentationSaleValue?.toInt() : null,
+              'precValorCompra': purchase.toInt(),
               'precFechaInicia': DateTime.now().toIso8601String(),
               'precAplicaImpuesto': appliesTax,
               'precPorcentajeImpuesto': taxPercentage,
@@ -1317,14 +1317,13 @@ class _PriceProductsTable extends StatelessWidget {
                 showCheckboxColumn: false,
                 headingRowHeight: 50,
                 dataRowMinHeight: 76,
-                dataRowMaxHeight: 88,
+                dataRowMaxHeight: 144,
                 columnSpacing: 18,
                 horizontalMargin: 14,
                 columns: const [
                   DataColumn(label: Text('Producto')),
                   DataColumn(label: Text('Compra')),
-                  DataColumn(label: Text('Venta unidad')),
-                  DataColumn(label: Text('Venta presentación')),
+                  DataColumn(label: Text('Venta')),
                   DataColumn(label: Text('Presentación compra')),
                   DataColumn(label: Text('Costo unitario')),
                   DataColumn(label: Text('Margen')),
@@ -1449,37 +1448,37 @@ class _PriceProductsTable extends StatelessWidget {
                       DataCell(
                         SizedBox(
                           width: 130,
-                          child: _MoneyField(
-                            label: 'Venta',
-                            controller: draft.saleController,
-                            palette: palette,
-                            accentColor: palette.success,
-                            onChanged: (_) => onChanged(),
-                            onSubmitted: (_) {
-                              if (draft.validationMessage == null) {
-                                onSave(product, currentPrice);
-                              }
-                            },
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _MoneyField(
+                                label: draft.canSellPresentation ? 'Unidad' : 'Venta',
+                                controller: draft.saleController,
+                                palette: palette,
+                                accentColor: palette.success,
+                                onChanged: (_) => onChanged(),
+                                onSubmitted: (_) {
+                                  if (draft.validationMessage == null) onSave(product, currentPrice);
+                                },
+                              ),
+                              if (draft.canSellPresentation) ...[
+                                const SizedBox(height: 8),
+                                Tooltip(
+                                  message: 'Venta por ${draft.purchasePresentation}. Deja en blanco para vender solo por unidad.',
+                                  child: _MoneyField(
+                                    label: draft.purchasePresentation,
+                                    controller: draft.presentationSaleController,
+                                    palette: palette,
+                                    accentColor: palette.success,
+                                    onChanged: (_) => onChanged(),
+                                    onSubmitted: (_) {
+                                      if (draft.validationMessage == null) onSave(product, currentPrice);
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ),
-                      ),
-                      DataCell(
-                        SizedBox(
-                          width: 150,
-                          child: draft.canSellPresentation
-                              ? _MoneyField(
-                                  label: draft.purchasePresentation,
-                                  controller: draft.presentationSaleController,
-                                  palette: palette,
-                                  accentColor: palette.success,
-                                  onChanged: (_) => onChanged(),
-                                  onSubmitted: (_) {
-                                    if (draft.validationMessage == null) {
-                                      onSave(product, currentPrice);
-                                    }
-                                  },
-                                )
-                              : const Text('—'),
                         ),
                       ),
                       DataCell(
@@ -1518,7 +1517,10 @@ class _PriceProductsTable extends StatelessWidget {
                                       integerDigits: 10,
                                       fractionDigits: 4,
                                     ),
-                                    onChanged: (_) => onChanged(),
+                                    onChanged: (_) {
+                                      draft.presentationSaleController.clear();
+                                      onChanged();
+                                    },
                                     decoration: const InputDecoration(
                                       labelText: 'Und.',
                                       isDense: true,
@@ -1536,7 +1538,10 @@ class _PriceProductsTable extends StatelessWidget {
                                       maxLength,
                                     }) =>
                                         null,
-                                    onChanged: (_) => onChanged(),
+                                    onChanged: (_) {
+                                      draft.presentationSaleController.clear();
+                                      onChanged();
+                                    },
                                     decoration: const InputDecoration(
                                       labelText: 'Presentación',
                                       hintText: 'Caja, canasta...',
@@ -1837,7 +1842,7 @@ class _PriceProductCard extends StatelessWidget {
                         ),
                         if (draft.purchaseByQuantity && purchaseUnits != null) ...[
                           const SizedBox(width: 7),
-                          Container(
+                          Flexible(child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(
                               color: palette.secondary.withOpacity(0.12),
@@ -1849,7 +1854,7 @@ class _PriceProductCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: palette.secondary, fontWeight: FontWeight.w900, fontSize: 10.2),
                             ),
-                          ),
+                          )),
                         ],
                       ],
                     ),
@@ -1879,7 +1884,7 @@ class _PriceProductCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _MoneyField(
-                  label: 'Precio de venta',
+                  label: draft.canSellPresentation ? 'Venta por unidad' : 'Precio de venta',
                   controller: draft.saleController,
                   palette: palette,
                   accentColor: palette.success,
@@ -1945,7 +1950,10 @@ class _PriceProductCard extends StatelessWidget {
                             integerDigits: 10,
                             fractionDigits: 4,
                           ),
-                          onChanged: (_) => onChanged(),
+                          onChanged: (_) {
+                            draft.presentationSaleController.clear();
+                            onChanged();
+                          },
                           decoration: const InputDecoration(
                             labelText: 'Unidades de compra',
                             hintText: 'Ej. 24',
@@ -1959,7 +1967,10 @@ class _PriceProductCard extends StatelessWidget {
                           controller: draft.presentationController,
                           maxLength: 60,
                           buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
-                          onChanged: (_) => onChanged(),
+                          onChanged: (_) {
+                            draft.presentationSaleController.clear();
+                            onChanged();
+                          },
                           decoration: const InputDecoration(
                             labelText: 'Presentación',
                             hintText: 'Caja, canasta, paquete...',
@@ -2350,8 +2361,8 @@ class _PriceDraft {
   ) =>
       _PriceDraft(
         saleController: TextEditingController(text: _editableNumber(price?.precValorVenta)),
-        presentationSaleController: TextEditingController(text: _editableNumber(price?.precValorVentaPresentacion)),
-        originalPresentationSale: price?.precValorVentaPresentacion,
+        presentationSaleController: TextEditingController(text: _editableNumber(price?.precioPresentacionPara(product))),
+        originalPresentationSale: price?.precioPresentacionPara(product),
         unitBase: (product.prodUnidadBase ?? 'UND').trim().toUpperCase(),
         purchaseController: TextEditingController(text: _editableNumber(price?.precValorCompra)),
         unitsController: TextEditingController(text: _editableNumber(product.prodCantidadCompra)),
@@ -2415,14 +2426,8 @@ class _PriceDraft {
     }
     if (purchaseValue == null || purchaseValue! <= 0) return 'El precio de compra debe ser mayor que cero.';
     if (canSellPresentation && presentationSaleController.text.trim().isNotEmpty) {
-      final amount = presentationSaleValue;
-      final units = purchaseUnits;
-      if (amount == null || !amount.isFinite || amount <= 0 || amount % 1 != 0) {
-        return 'El precio de venta de la presentación debe ser un valor entero positivo.';
-      }
-      if (units == null || !units.isFinite || units <= 1 || units % 1 != 0 || units >= 1000000000) {
-        return 'Para vender la presentación indica una cantidad entera de unidades mayor que 1.';
-      }
+      final error = validarVentaPresentacion(presentationSaleValue, purchaseUnits);
+      if (error != null) return error;
     }
     if (purchaseByQuantity) {
       if (purchaseUnits == null || purchaseUnits! <= 1) {
@@ -2469,7 +2474,7 @@ class _PriceDraft {
     ProductosResponseModel product,
   ) {
     originalSale = price?.precValorVenta;
-    originalPresentationSale = price?.precValorVentaPresentacion;
+    originalPresentationSale = price?.precioPresentacionPara(product);
     unitBase = (product.prodUnidadBase ?? 'UND').trim().toUpperCase();
     originalPurchase = price?.precValorCompra;
     originalPurchaseByQuantity = (product.prodCompraPorCantidad ?? 0) == 1;

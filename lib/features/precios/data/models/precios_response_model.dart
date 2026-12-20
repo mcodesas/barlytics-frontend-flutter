@@ -1,3 +1,15 @@
+import '../../../productos/data/models/productos_response_model.dart';
+
+String? validarVentaPresentacion(double? valor, double? unidades) {
+  if (valor == null || !valor.isFinite || valor <= 0 || valor % 1 != 0 || valor >= 1e15) {
+    return 'Ingresa un precio entero positivo para la presentación.';
+  }
+  if (unidades == null || !unidades.isFinite || unidades <= 1 || unidades % 1 != 0 || unidades >= 1e10) {
+    return 'La presentación debe contener unidades enteras, al menos 2.';
+  }
+  return null;
+}
+
 /// Modelo de respuesta del módulo Precios basado en la colección Postman.
 class PreciosResponseModel {
   const PreciosResponseModel({
@@ -7,6 +19,8 @@ class PreciosResponseModel {
     this.precEstado,
     this.precValorVenta,
     this.precValorVentaPresentacion,
+    this.precCantidadPresentacion,
+    this.precNombrePresentacion,
     this.precValorCompra,
     this.precFechaInicia,
     this.precFechaFinaliza,
@@ -23,6 +37,8 @@ class PreciosResponseModel {
   final int? precEstado;
   final double? precValorVenta;
   final double? precValorVentaPresentacion;
+  final double? precCantidadPresentacion;
+  final String? precNombrePresentacion;
   final double? precValorCompra;
   final String? precFechaInicia;
   final String? precFechaFinaliza;
@@ -39,6 +55,8 @@ class PreciosResponseModel {
         precEstado: (json['precEstado'] as num?)?.toInt(),
         precValorVenta: (json['precValorVenta'] as num?)?.toDouble(),
         precValorVentaPresentacion: (json['precValorVentaPresentacion'] as num?)?.toDouble(),
+        precCantidadPresentacion: (json['precCantidadPresentacion'] as num?)?.toDouble(),
+        precNombrePresentacion: json['precNombrePresentacion']?.toString(),
         precValorCompra: (json['precValorCompra'] as num?)?.toDouble(),
         precFechaInicia: json['precFechaInicia']?.toString(),
         precFechaFinaliza: json['precFechaFinaliza']?.toString(),
@@ -56,6 +74,8 @@ class PreciosResponseModel {
         'precEstado': precEstado,
         'precValorVenta': precValorVenta,
         'precValorVentaPresentacion': precValorVentaPresentacion,
+        'precCantidadPresentacion': precCantidadPresentacion,
+        'precNombrePresentacion': precNombrePresentacion,
         'precValorCompra': precValorCompra,
         'precFechaInicia': precFechaInicia,
         'precFechaFinaliza': precFechaFinaliza,
@@ -65,6 +85,20 @@ class PreciosResponseModel {
         'precRegistradoPor': precRegistradoPor,
         'precFechaCambio': precFechaCambio,
       };
+
+  double? precioPresentacionPara(ProductosResponseModel? producto) {
+    if (producto == null || precEstado != 1 ||
+        prodId != producto.prodId || sucuId != producto.sucuId ||
+        producto.prodCompraPorCantidad != 1 ||
+        (producto.prodTipoControl ?? 'NORMAL').toUpperCase() != 'NORMAL' ||
+        (producto.prodUnidadBase ?? 'UND').toUpperCase() != 'UND' ||
+        precCantidadPresentacion != producto.prodCantidadCompra ||
+        precNombrePresentacion != producto.prodPresentacionCompra?.trim() ||
+        validarVentaPresentacion(precValorVentaPresentacion, precCantidadPresentacion) != null) {
+      return null;
+    }
+    return precValorVentaPresentacion;
+  }
 
   Object? get id => precId;
 

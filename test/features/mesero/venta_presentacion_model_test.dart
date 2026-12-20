@@ -1,7 +1,35 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../../../lib/features/mesero/data/models/mesero_models.dart';
+import 'package:barlytics_frontend/features/precios/data/models/precios_response_model.dart';
+import 'package:barlytics_frontend/features/productos/data/models/productos_response_model.dart';
+import 'package:barlytics_frontend/features/mesero/data/models/mesero_models.dart';
 
 void main() {
+  test('solo se ofrece la presentación del precio activo que coincide con el producto', () {
+    final precio = PreciosResponseModel.fromJson({
+      'prodId': 7, 'sucuId': 1, 'precEstado': 1, 'precValorVenta': 3000,
+      'precValorVentaPresentacion': 65000, 'precNombrePresentacion': 'Canasta',
+      'precCantidadPresentacion': 24,
+    });
+    const producto = ProductosResponseModel(
+      prodId: 7, sucuId: 1, prodCompraPorCantidad: 1,
+      prodCantidadCompra: 24, prodPresentacionCompra: 'Canasta',
+    );
+    expect(precio.precioPresentacionPara(producto), 65000);
+    for (final cambios in [
+      {'precCantidadPresentacion': 30},
+      {'precNombrePresentacion': 'Caja'},
+      {'precEstado': 0},
+      {'sucuId': 2},
+      {'precValorVentaPresentacion': 0},
+    ]) {
+      final otro = PreciosResponseModel.fromJson({...precio.toJson(), ...cambios});
+      expect(otro.precioPresentacionPara(producto), isNull);
+    }
+    expect(validarVentaPresentacion(65000, 1.5), isNotNull);
+    expect(validarVentaPresentacion(65000.5, 24), isNotNull);
+    expect(validarVentaPresentacion(65000, 24), isNull);
+  });
+
   test('una unidad y una canasta son opciones distintas del mismo producto', () {
     final producto = MeseroProductoModel.fromJson({
       'prodId': 7, 'precId': 10, 'nombre': 'Cerveza',
@@ -10,7 +38,18 @@ void main() {
     });
     final canasta = producto.opcionPresentacion!;
     expect(canasta.prodId, producto.prodId);
-    expect(canasta.selectionId, isNot(producto.selectionId));
+    expect(canasta.precId, producto.precId);
+    final cesta = {producto: 3.0, canasta: 1.0};
+    expect(cesta.length, 2);
+    expect(cesta.entries.fold<double>(0, (s, e) => s + e.key.unidadesBase(e.value)), 27);
+    expect(cesta.entries.fold<double>(0, (s, e) => s + e.key.precioVenta! * e.value), 74000);
+    expect(MeseroLineaPedido(producto: canasta, cantidad: 1).toJson(), {
+      'prodId': 7, 'precId': 10, 'cantidad': 1, 'porPresentacion': true,
+    });
+    expect(MeseroLineaPedido(producto: producto, cantidad: 3).toJson(), {
+      'prodId': 7, 'precId': 10, 'cantidad': 3,
+    });
+    expect(() => MeseroLineaPedido(producto: canasta, cantidad: 1.5).toJson(), throwsArgumentError);
     expect(canasta.precioVenta, 65000);
     expect(canasta.porPresentacion, isTrue);
     expect(canasta.nombre, contains('Canasta x24'));

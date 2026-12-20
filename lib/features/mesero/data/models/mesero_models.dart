@@ -165,15 +165,26 @@ class MeseroProductoModel {
   final String? nombrePresentacion;
   final bool porPresentacion;
 
-  // Identificador de la opción en el carrito; nunca se envía al servidor.
-  int? get selectionId => prodId == null ? null : (porPresentacion ? -prodId! : prodId);
+  String get etiquetaVenta => porPresentacion
+      ? '$nombrePresentacion x${cantidadPresentacion!.toInt()}'
+      : 'Unidad';
+
+  double unidadesBase(double cantidad) =>
+      porPresentacion ? cantidad * cantidadPresentacion! : cantidad;
 
   MeseroProductoModel? get opcionPresentacion {
     final factor = cantidadPresentacion;
     final precio = precioVentaPresentacion;
-    if (porPresentacion || prodId == null || factor == null || factor <= 1 ||
-        factor % 1 != 0 || precio == null || precio <= 0) return null;
-    final label = nombrePresentacion ?? 'Paquete';
+    if (porPresentacion || prodId == null || precId == null ||
+        (tipoControl ?? 'NORMAL').trim().toUpperCase() != 'NORMAL' ||
+        (unidadBase ?? 'UND').trim().toUpperCase() != 'UND' ||
+        factor == null || !factor.isFinite || factor <= 1 || factor % 1 != 0 ||
+        precio == null || !precio.isFinite || precio <= 0 || precio % 1 != 0) {
+      return null;
+    }
+    final label = (nombrePresentacion ?? '').trim().isEmpty
+        ? 'Paquete'
+        : nombrePresentacion!.trim();
     return MeseroProductoModel(
       prodId: prodId, sucuId: sucuId, precId: precId,
       tipoProductoId: tipoProductoId, tipoProductoNombre: tipoProductoNombre,
@@ -216,6 +227,39 @@ class MeseroProductoModel {
             .map((e) => MeseroAdicionGastroModel.fromJson(Map<String, dynamic>.from(e)))
             .toList(growable: false),
       );
+}
+
+/// La cantidad comercial viaja sin transformar. El servidor determina el
+/// factor y el precio a partir del producto y la tarifa vigente.
+class MeseroLineaPedido {
+  const MeseroLineaPedido({
+    required this.producto,
+    required this.cantidad,
+    this.ingredientesExcluidos = const [],
+    this.adiciones = const [],
+    this.observacion,
+  });
+
+  final MeseroProductoModel producto;
+  final double cantidad;
+  final List<int> ingredientesExcluidos;
+  final List<int> adiciones;
+  final String? observacion;
+
+  Map<String, dynamic> toJson() {
+    if (producto.prodId == null || cantidad <= 0 || cantidad % 1 != 0) {
+      throw ArgumentError('Selecciona un producto y una cantidad entera positiva.');
+    }
+    return {
+      'prodId': producto.prodId,
+      if (producto.precId != null) 'precId': producto.precId,
+      'cantidad': cantidad.toInt(),
+      if (producto.porPresentacion) 'porPresentacion': true,
+      if (ingredientesExcluidos.isNotEmpty) 'ingredientesExcluidos': ingredientesExcluidos,
+      if (adiciones.isNotEmpty) 'adiciones': adiciones,
+      if ((observacion ?? '').trim().isNotEmpty) 'observacion': observacion!.trim(),
+    };
+  }
 }
 
 class MeseroDetalleProductoModel {

@@ -1437,6 +1437,11 @@ class _ProductHeader extends StatelessWidget {
                       icon: Icons.payments_rounded,
                       text: _money(precioActivo!.precValorVenta),
                     ),
+                  if (precioActivo?.precioPresentacionPara(producto) case final valor?)
+                    _HeaderChip(
+                      icon: Icons.inventory_2_outlined,
+                      text: '${producto.prodPresentacionCompra} x${_number(producto.prodCantidadCompra!)} · ${_money(valor)}',
+                    ),
                   _HeaderChip(
                     icon: Icons.storefront_rounded,
                     text: sucursalNombre,
