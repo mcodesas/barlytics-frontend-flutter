@@ -2000,15 +2000,16 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       );
 
       if (shouldCreatePrice) {
-        await apiClient.post<PreciosResponseModel>(
+        final precioEmpaque = _ventaPresentacion;
+        final respuestaPrecio = await apiClient.post<PreciosResponseModel>(
           '/api/v1/precios',
           <String, dynamic>{
             'prodId': savedProductId,
             'sucuId': savedSucursalId,
             'precEstado': 1,
             'precValorVenta': venta.toInt(),
-            'ventaPorPresentacion': _ventaPresentacion != null,
-            'precValorVentaPresentacion': _ventaPresentacion?.toInt(),
+            'ventaPorPresentacion': precioEmpaque != null,
+            'precValorVentaPresentacion': precioEmpaque?.toInt(),
             'precValorCompra': compra.toInt(),
             'precFechaInicia': DateTime.now().toIso8601String(),
             'precAplicaImpuesto': _aplicaImpuesto ? 1 : 0,
@@ -2017,6 +2018,12 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
           },
           (json) => PreciosResponseModel.fromJson(Map<String, dynamic>.from(json as Map)),
         );
+        final precio = respuestaPrecio.data;
+        if (precio == null || precio.prodId != savedProductId || precio.sucuId != savedSucursalId ||
+            precio.precValorVenta != venta || precio.precValorVentaPresentacion != precioEmpaque ||
+            (precioEmpaque != null && precio.precioPresentacionPara(savedProduct) != precioEmpaque)) {
+          throw StateError('El servidor no confirmó los precios de venta solicitados.');
+        }
       }
 
       currentOperation = 'receta e ingredientes';
@@ -2099,6 +2106,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       // Una falla al actualizar la caché visual no deshace el guardado exitoso.
       // Es importante no decir que el producto no se guardó por este motivo.
       if (mounted) {
+        if (_editing) _editingProduct = verified;
         ref.read(productosProvider.notifier).upsertLocal(verified,
             (item) => item.prodId == verified.prodId && item.sucuId == verified.sucuId);
         if (shouldCreatePrice) {
