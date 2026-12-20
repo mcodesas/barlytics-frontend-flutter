@@ -1621,7 +1621,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
               if (productoId == null) continue;
               cantidadesPorProducto[productoId] = (cantidadesPorProducto[productoId] ?? 0) + detalle.cantidadBase;
               totalesPorProducto[productoId] = (totalesPorProducto[productoId] ?? 0) + (detalle.subtotal ?? 0);
-              nombresPorProducto[productoId] = detalle.nombreProductoBase ?? 'Producto $productoId';
+              nombresPorProducto[productoId] = detalle.nombreProductoBase ?? detalle.productoNombre ?? 'Producto $productoId';
             }
           }
         }
@@ -15830,7 +15830,8 @@ class _DetalleHistorialVentaPageState extends ConsumerState<_DetalleHistorialVen
     );
     final totalPropina = venta.propina ?? venta.cuentas.fold<double>(0, (sum, cuenta) => sum + (cuenta.propina ?? 0));
     final totalCambio = pagos.fold<double>(0, (sum, item) => sum + (item.pago.cambio ?? 0));
-    final totalUnidades = productos.fold<double>(0, (sum, producto) => sum + producto.cantidad);
+    final totalUnidades = venta.cuentas.expand((cuenta) => cuenta.productos)
+        .fold<double>(0, (sum, producto) => sum + producto.cantidadBase);
 
     final productosPanel = _HistorialFacturaProductos(productos: productos);
     final cuentasPanel = _HistorialCuentasPanel(venta: venta);
@@ -20637,7 +20638,9 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
     });
   }
 
-  double get _totalUnidades => _cantidades.values.fold<double>(0, (sum, value) => sum + value);
+  double get _totalUnidades => widget.productos.fold<double>(0, (sum, producto) =>
+      sum + (_cantidades[producto.selectionId] ?? 0) *
+          (producto.porPresentacion ? (producto.cantidadPresentacion ?? 1) : 1));
 
   int get _totalProductos => _cantidades.values.where((value) => value > 0).length;
 
