@@ -108,11 +108,20 @@ void main() {
       await tester.pumpAndSettle();
       await _pulsar(tester, 'Siguiente');
       await _pulsar(tester, 'Revisar y confirmar');
-      await _pulsar(tester, 'Confirmar y guardar');
+      // El botón muestra progreso hasta que el usuario cierre la confirmación.
+      await tester.tap(find.text('Confirmar y guardar'));
+      final confirmacion = find.text('Producto actualizado');
+      for (var i = 0; i < 30 && confirmacion.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(confirmacion, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Seguir editando'));
+      await tester.pumpAndSettle();
       expect(enviados.single['ventaPorPresentacion'], nuevoPrecio.isNotEmpty);
       expect(enviados.single['precValorVentaPresentacion'], int.tryParse(nuevoPrecio));
       expect(enviados.single['precValorVenta'], 3000);
-      expect(find.text('Producto actualizado'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
 }

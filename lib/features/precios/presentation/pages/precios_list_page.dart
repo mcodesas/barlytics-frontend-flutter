@@ -579,6 +579,7 @@ class _PreciosListPageState extends ConsumerState<PreciosListPage> {
     try {
       final appliesTax = currentPrice?.precAplicaImpuesto ?? 0;
       final taxPercentage = currentPrice?.precPorcentajeImpuesto ?? 0;
+      final presentationPrice = draft.canSellPresentation ? draft.presentationSaleValue : null;
       final savedResponse = await ref.read(apiClientProvider).post<PreciosResponseModel>(
             '/api/v1/precios',
             <String, dynamic>{
@@ -586,8 +587,8 @@ class _PreciosListPageState extends ConsumerState<PreciosListPage> {
               'sucuId': branchId,
               'precEstado': 1,
               'precValorVenta': sale.toInt(),
-              'ventaPorPresentacion': draft.canSellPresentation && draft.presentationSaleValue != null,
-              'precValorVentaPresentacion': draft.canSellPresentation ? draft.presentationSaleValue?.toInt() : null,
+              'ventaPorPresentacion': presentationPrice != null,
+              'precValorVentaPresentacion': presentationPrice?.toInt(),
               'precValorCompra': purchase.toInt(),
               'precFechaInicia': DateTime.now().toIso8601String(),
               'precAplicaImpuesto': appliesTax,
@@ -602,6 +603,10 @@ class _PreciosListPageState extends ConsumerState<PreciosListPage> {
             (json) => PreciosResponseModel.fromJson(Map<String, dynamic>.from(json as Map)),
           );
       final saved = savedResponse.data;
+      if (saved == null || saved.prodId != productId || saved.sucuId != branchId ||
+          saved.precValorVenta != sale || saved.precValorVentaPresentacion != presentationPrice) {
+        throw StateError('El servidor no confirmó los precios de venta solicitados.');
+      }
       draft.commit(saved, sale: sale, purchase: purchase);
       _loadedPrices[productId] = saved;
       if (refreshAfter) await _refresh();
