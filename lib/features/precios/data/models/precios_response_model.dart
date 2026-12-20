@@ -107,7 +107,8 @@ class PreciosResponseModel {
         (producto.prodTipoControl ?? 'NORMAL').toUpperCase() != 'NORMAL' ||
         (producto.prodUnidadBase ?? 'UND').toUpperCase() != 'UND' ||
         precCantidadPresentacion != producto.prodCantidadCompra ||
-        precNombrePresentacion != producto.prodPresentacionCompra?.trim() ||
+        (precNombrePresentacion ?? 'Paquete') !=
+            ((producto.prodPresentacionCompra ?? '').trim().isEmpty ? 'Paquete' : producto.prodPresentacionCompra!.trim()) ||
         validarVentaPresentacion(precValorVentaPresentacion, precCantidadPresentacion) != null) {
       return null;
     }

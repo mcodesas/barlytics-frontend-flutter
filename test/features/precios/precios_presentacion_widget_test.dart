@@ -65,7 +65,7 @@ Future<List<Map<String, dynamic>>> _abrir(WidgetTester tester, Widget pagina, Si
       branchScopeProvider.overrideWith((ref) => _Sucursal(ref)),
       apiClientProvider.overrideWithValue(ApiClient(dio)),
     ],
-    child: MaterialApp(home: pagina),
+    child: MaterialApp(home: Scaffold(body: pagina)),
   ));
   await tester.pumpAndSettle();
   return guardados;
@@ -97,19 +97,22 @@ void main() {
     expect(enviados.single['ventaPorPresentacion'], true);
   });
 
-  testWidgets('Modificar producto desactiva el empaque sin modificar la unidad', (tester) async {
-    final enviados = await _abrir(tester, const ProductosFormPage(id: '7'), const Size(390, 844));
-    await _pulsar(tester, 'Siguiente');
-    expect(_campo('65000'), findsOneWidget);
-    expect(_campo('3000'), findsOneWidget);
-    await tester.ensureVisible(_campo('65000'));
-    await tester.enterText(_campo('65000'), '');
-    await tester.pumpAndSettle();
-    await _pulsar(tester, 'Siguiente');
-    await _pulsar(tester, 'Revisar y confirmar');
-    await _pulsar(tester, 'Confirmar y guardar');
-    expect(enviados.single['ventaPorPresentacion'], false);
-    expect(enviados.single['precValorVentaPresentacion'], isNull);
-    expect(enviados.single['precValorVenta'], 3000);
-  });
+  for (final nuevoPrecio in ['62000', '']) {
+    testWidgets('Modificar producto ${nuevoPrecio.isEmpty ? 'desactiva' : 'edita'} el empaque sin cambiar la unidad', (tester) async {
+      final enviados = await _abrir(tester, const ProductosFormPage(id: '7'), const Size(390, 844));
+      await _pulsar(tester, 'Siguiente');
+      expect(_campo('65000'), findsOneWidget);
+      expect(_campo('3000'), findsOneWidget);
+      await tester.ensureVisible(_campo('65000'));
+      await tester.enterText(_campo('65000'), nuevoPrecio);
+      await tester.pumpAndSettle();
+      await _pulsar(tester, 'Siguiente');
+      await _pulsar(tester, 'Revisar y confirmar');
+      await _pulsar(tester, 'Confirmar y guardar');
+      expect(enviados.single['ventaPorPresentacion'], nuevoPrecio.isNotEmpty);
+      expect(enviados.single['precValorVentaPresentacion'], int.tryParse(nuevoPrecio));
+      expect(enviados.single['precValorVenta'], 3000);
+      expect(find.text('Producto actualizado'), findsOneWidget);
+    });
+  }
 }
