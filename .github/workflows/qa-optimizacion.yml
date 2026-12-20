@@ -1,7 +1,7 @@
-name: QA optimizacion frontend
+name: QA ventas por presentación Flutter
 on:
   push:
-    branches: ['fix/optimizacion-general-barlytics']
+    branches: ['qa/venta-por-presentacion-20261220']
 permissions:
   contents: read
 jobs:
