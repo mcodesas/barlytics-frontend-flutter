@@ -57,6 +57,9 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
   final _ventaPresentacionController = TextEditingController();
   double? _originalVentaPresentacion;
 
+  double? get _unidadesCompra =>
+      double.tryParse(_cantidadCompraController.text.trim().replaceAll(',', '.'));
+
   bool get _permiteVentaPresentacion =>
       _compraPorCantidad && _tipoControl == 'NORMAL' && _unidadBase == 'UND';
 
@@ -67,7 +70,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
   String? get _errorVentaPresentacion => _permiteVentaPresentacion &&
           _ventaPresentacionController.text.trim().isNotEmpty
       ? validarVentaPresentacion(_ventaPresentacion,
-          _parseDouble(_cantidadCompraController.text))
+          _unidadesCompra)
       : null;
 
   final _presentacionCompraController = TextEditingController(text: 'Canasta');
@@ -293,7 +296,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
     _compraPorCantidad = (producto.prodCompraPorCantidad ?? 0) == 1;
     _cantidadCompraController.text = _toFieldNumber(producto.prodCantidadCompra).replaceAll('.', ',');
     _presentacionCompraController.text = (producto.prodPresentacionCompra ?? '').trim().isEmpty
-        ? 'Canasta'
+        ? (_compraPorCantidad ? 'Paquete' : 'Canasta')
         : producto.prodPresentacionCompra!.trim();
     _stockMinimoController.text = _toFieldNumber(producto.prodStockMinimo ?? 0);
     _stockMaximoSinLimite = producto.prodStockMaximo == null;
@@ -453,7 +456,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
                               purchasePrice: _parseDouble(_valorCompraController.text),
                               salePrice: _parseDouble(_valorVentaController.text),
                               purchaseByQuantity: _compraPorCantidad,
-                              purchaseQuantity: _parseDouble(_cantidadCompraController.text),
+                              purchaseQuantity: _unidadesCompra,
                               currentInventory: inventarioActual,
                               inventoryToAdd: _registrarInventario ? _parseDouble(_inventarioCantidadController.text) : null,
                               expirationDate: _fechaVencimiento,
@@ -664,7 +667,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
     final compra = _parseDouble(_valorCompraController.text) ?? 0.0;
     final venta = _parseDouble(_valorVentaController.text) ?? 0.0;
     final porcentaje = _aplicaImpuesto ? (_parseDouble(_porcentajeImpuestoController.text) ?? 0.0) : 0.0;
-    final cantidadCompra = _compraPorCantidad ? (_parseDouble(_cantidadCompraController.text) ?? 0.0) : 0.0;
+    final cantidadCompra = _compraPorCantidad ? (_unidadesCompra ?? 0.0) : 0.0;
     final costoUnitarioCompra = _compraPorCantidad && cantidadCompra > 0 ? compra / cantidadCompra : compra;
     final impuesto = venta * porcentaje / 100;
     final totalConImpuesto = venta + impuesto;
@@ -1170,8 +1173,8 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       _SummaryRow(
         'Costo unitario compra',
         _money(
-          _compraPorCantidad && (_parseDouble(_cantidadCompraController.text) ?? 0) > 0
-              ? ((_parseDouble(_valorCompraController.text) ?? 0) / (_parseDouble(_cantidadCompraController.text) ?? 1))
+          _compraPorCantidad && (_unidadesCompra ?? 0) > 0
+              ? ((_parseDouble(_valorCompraController.text) ?? 0) / (_unidadesCompra ?? 1))
               : _parseDouble(_valorCompraController.text),
         ),
       ),
@@ -1894,7 +1897,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
     if (purchasePrice == null || salePrice == null) return false;
 
     final purchaseQuantity = _compraPorCantidad
-        ? _parseDouble(_cantidadCompraController.text)
+        ? _unidadesCompra
         : null;
     if (_compraPorCantidad &&
         (purchaseQuantity == null || purchaseQuantity <= 0)) {
@@ -1958,7 +1961,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
         'prodFoto': _fotoController.text.trim(),
         'prodFechaVencimiento': _toIsoDate(_fechaVencimiento),
         'prodCompraPorCantidad': _compraPorCantidad ? 1 : 0,
-        'prodCantidadCompra': _compraPorCantidad ? _parseDouble(_cantidadCompraController.text) : null,
+        'prodCantidadCompra': _compraPorCantidad ? _unidadesCompra : null,
         'prodPresentacionCompra': _compraPorCantidad ? _presentacionCompraController.text.trim() : null,
         'prodStockMinimo': _parseDouble(_stockMinimoController.text) ?? 0,
         'prodStockMaximo': _stockMaximoSinLimite
@@ -2202,7 +2205,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
         !_sameNumber(_originalValorVenta, venta) ||
         !_sameNumber(_originalVentaPresentacion, _ventaPresentacion) ||
         (_ventaPresentacion != null &&
-            (_editingProduct?.prodCantidadCompra != _parseDouble(_cantidadCompraController.text) ||
+            (_editingProduct?.prodCantidadCompra != _unidadesCompra ||
                 _editingProduct?.prodPresentacionCompra != _presentacionCompraController.text.trim())) ||
         _originalAplicaImpuesto != aplicaImpuesto ||
         !_sameNumber(_originalPorcentajeImpuesto ?? 0.0, aplicaImpuesto ? porcentaje : 0.0);
@@ -3376,6 +3379,7 @@ class _WizardActionButton extends StatelessWidget {
             onPressed: enabled ? onPressed : null,
             style: OutlinedButton.styleFrom(
               foregroundColor: palette.primary,
+              padding: label.isEmpty ? EdgeInsets.zero : null,
               side: BorderSide(color: palette.cardBorder),
               shape: shape,
             ),

@@ -2392,7 +2392,7 @@ class _PriceDraft {
   bool get canSellPresentation => purchaseByQuantity && controlType == 'NORMAL' &&
       unitBase == 'UND';
   double? get purchaseValue => _parseMoney(purchaseController.text);
-  double? get purchaseUnits => _parseMoney(unitsController.text);
+  double? get purchaseUnits => double.tryParse(unitsController.text.trim().replaceAll(',', '.'));
   String get purchasePresentation {
     final value = presentationController.text.trim();
     return value.isEmpty ? 'Paquete' : value;
