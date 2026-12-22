@@ -278,6 +278,14 @@ class ProductosPagedNotifier extends StateNotifier<ProductosPagedState> {
       'ventasAyer': persisted.ventasAyer ?? original.ventasAyer,
       'precioVigenteId': persisted.precioVigenteId ?? original.precioVigenteId,
       'precioVentaVigente': persisted.precioVentaVigente ?? original.precioVentaVigente,
+      'precioVentaPresentacionVigente': persisted.precioVentaPresentacionVigente ??
+          (persisted.prodCompraPorCantidad == 1 &&
+                  persisted.prodCantidadCompra == original.prodCantidadCompra &&
+                  persisted.prodPresentacionCompra == original.prodPresentacionCompra &&
+                  persisted.prodTipoControl == original.prodTipoControl &&
+                  persisted.prodUnidadBase == original.prodUnidadBase
+              ? original.precioVentaPresentacionVigente
+              : null),
       'precioCompraVigente': persisted.precioCompraVigente ?? original.precioCompraVigente,
       'precioAplicaImpuesto': persisted.precioAplicaImpuesto ?? original.precioAplicaImpuesto,
       'precioPorcentajeImpuesto': persisted.precioPorcentajeImpuesto ?? original.precioPorcentajeImpuesto,

@@ -20,6 +20,7 @@ class ProductosResponseModel {
     this.ventasAyer,
     this.precioVigenteId,
     this.precioVentaVigente,
+    this.precioVentaPresentacionVigente,
     this.precioCompraVigente,
     this.precioAplicaImpuesto,
     this.precioPorcentajeImpuesto,
@@ -46,6 +47,7 @@ class ProductosResponseModel {
   final double? ventasAyer;
   final int? precioVigenteId;
   final double? precioVentaVigente;
+  final double? precioVentaPresentacionVigente;
   final double? precioCompraVigente;
   final int? precioAplicaImpuesto;
   final double? precioPorcentajeImpuesto;
@@ -72,6 +74,7 @@ class ProductosResponseModel {
         ventasAyer: _toDouble(json['ventasAyer']),
         precioVigenteId: _toInt(json['precioVigenteId']),
         precioVentaVigente: _toDouble(json['precioVentaVigente']),
+        precioVentaPresentacionVigente: _toDouble(json['precioVentaPresentacionVigente']),
         precioCompraVigente: _toDouble(json['precioCompraVigente']),
         precioAplicaImpuesto: _toInt(json['precioAplicaImpuesto']),
         precioPorcentajeImpuesto: _toDouble(json['precioPorcentajeImpuesto']),
@@ -99,6 +102,7 @@ class ProductosResponseModel {
         'ventasAyer': ventasAyer,
         'precioVigenteId': precioVigenteId,
         'precioVentaVigente': precioVentaVigente,
+        'precioVentaPresentacionVigente': precioVentaPresentacionVigente,
         'precioCompraVigente': precioCompraVigente,
         'precioAplicaImpuesto': precioAplicaImpuesto,
         'precioPorcentajeImpuesto': precioPorcentajeImpuesto,

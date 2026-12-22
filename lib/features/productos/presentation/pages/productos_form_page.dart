@@ -54,6 +54,25 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
   final _fechaVencimientoController = TextEditingController();
   final _valorCompraController = TextEditingController();
   final _valorVentaController = TextEditingController();
+  final _ventaPresentacionController = TextEditingController();
+  double? _originalVentaPresentacion;
+
+  double? get _unidadesCompra =>
+      double.tryParse(_cantidadCompraController.text.trim().replaceAll(',', '.'));
+
+  bool get _permiteVentaPresentacion =>
+      _compraPorCantidad && _tipoControl == 'NORMAL' && _unidadBase == 'UND';
+
+  double? get _ventaPresentacion => _permiteVentaPresentacion
+      ? _parseDouble(_ventaPresentacionController.text)
+      : null;
+
+  String? get _errorVentaPresentacion => _permiteVentaPresentacion &&
+          _ventaPresentacionController.text.trim().isNotEmpty
+      ? validarVentaPresentacion(_ventaPresentacion,
+          _unidadesCompra)
+      : null;
+
   final _presentacionCompraController = TextEditingController(text: 'Canasta');
   final _cantidadCompraController = TextEditingController();
   final _porcentajeImpuestoController = TextEditingController(text: '19');
@@ -109,6 +128,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
     _fechaVencimientoController.dispose();
     _valorCompraController.dispose();
     _valorVentaController.dispose();
+    _ventaPresentacionController.dispose();
     _presentacionCompraController.dispose();
     _cantidadCompraController.dispose();
     _porcentajeImpuestoController.dispose();
@@ -148,6 +168,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       final response = await client.get<ProductosResponseModel>(
         '/api/v1/productos/$id',
         (json) => ProductosResponseModel.fromJson(Map<String, dynamic>.from(json as Map)),
+        queryParameters: {'sucursalId': _sucursalId},
       );
       final product = response.data;
       if (product == null || product.prodId != id || product.sucuId == null) {
@@ -274,9 +295,9 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
     _fechaVencimiento = _tryParseDate(producto.prodFechaVencimiento);
     _fechaVencimientoController.text = _formatDate(_fechaVencimiento);
     _compraPorCantidad = (producto.prodCompraPorCantidad ?? 0) == 1;
-    _cantidadCompraController.text = _toFieldNumber(producto.prodCantidadCompra);
+    _cantidadCompraController.text = _toFieldNumber(producto.prodCantidadCompra).replaceAll('.', ',');
     _presentacionCompraController.text = (producto.prodPresentacionCompra ?? '').trim().isEmpty
-        ? 'Canasta'
+        ? (_compraPorCantidad ? 'Paquete' : 'Canasta')
         : producto.prodPresentacionCompra!.trim();
     _stockMinimoController.text = _toFieldNumber(producto.prodStockMinimo ?? 0);
     _stockMaximoSinLimite = producto.prodStockMaximo == null;
@@ -308,6 +329,8 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
     _hydratedPrice = true;
     _originalValorCompra = active.precValorCompra?.toDouble();
     _originalValorVenta = active.precValorVenta?.toDouble();
+    _originalVentaPresentacion = active.precioPresentacionPara(_editingProduct);
+    _ventaPresentacionController.text = _toFieldNumber(_originalVentaPresentacion);
     _originalAplicaImpuesto = (active.precAplicaImpuesto ?? 0) == 1;
     _originalPorcentajeImpuesto = active.precPorcentajeImpuesto?.toDouble() ?? 0.0;
     _valorCompraController.text = _toFieldNumber(active.precValorCompra);
@@ -434,7 +457,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
                               purchasePrice: _parseDouble(_valorCompraController.text),
                               salePrice: _parseDouble(_valorVentaController.text),
                               purchaseByQuantity: _compraPorCantidad,
-                              purchaseQuantity: _parseDouble(_cantidadCompraController.text),
+                              purchaseQuantity: _unidadesCompra,
                               currentInventory: inventarioActual,
                               inventoryToAdd: _registrarInventario ? _parseDouble(_inventarioCantidadController.text) : null,
                               expirationDate: _fechaVencimiento,
@@ -645,7 +668,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
     final compra = _parseDouble(_valorCompraController.text) ?? 0.0;
     final venta = _parseDouble(_valorVentaController.text) ?? 0.0;
     final porcentaje = _aplicaImpuesto ? (_parseDouble(_porcentajeImpuestoController.text) ?? 0.0) : 0.0;
-    final cantidadCompra = _compraPorCantidad ? (_parseDouble(_cantidadCompraController.text) ?? 0.0) : 0.0;
+    final cantidadCompra = _compraPorCantidad ? (_unidadesCompra ?? 0.0) : 0.0;
     final costoUnitarioCompra = _compraPorCantidad && cantidadCompra > 0 ? compra / cantidadCompra : compra;
     final impuesto = venta * porcentaje / 100;
     final totalConImpuesto = venta + impuesto;
@@ -684,7 +707,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
                       controller: _valorVentaController,
                       label: _tipoControl == 'INSUMO'
                           ? 'Valor venta (puede ser 0)'
-                          : 'Valor venta',
+                          : (_permiteVentaPresentacion ? 'Valor venta por unidad' : 'Valor venta'),
                       inputFormatters: InputConstraints.decimalFormatters(integerDigits: 15, fractionDigits: 0),
                       icon: Icons.payments_rounded,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -703,7 +726,10 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
             title: 'La compra viene por presentación o cantidad',
             subtitle: 'Ejemplo: canasta de cerveza de 30 unidades comprada por \$67.000.',
             icon: Icons.inventory_2_rounded,
-            onChanged: (value) => setState(() => _compraPorCantidad = value),
+            onChanged: (value) => setState(() {
+              _compraPorCantidad = value;
+              if (!value) _ventaPresentacionController.clear();
+            }),
           ),
           if (_compraPorCantidad) ...[
             const SizedBox(height: 12),
@@ -725,7 +751,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
                         maxLength: 60,
                         icon: Icons.shopping_bag_rounded,
                         validator: _required,
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => setState(_ventaPresentacionController.clear),
                       ),
                     ),
                     SizedBox(
@@ -738,9 +764,23 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
                         icon: Icons.numbers_rounded,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         validator: _requiredPositive,
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => setState(_ventaPresentacionController.clear),
                       ),
                     ),
+                    if (_permiteVentaPresentacion)
+                      SizedBox(
+                        width: width,
+                        child: _FormTextField(
+                          palette: palette,
+                          controller: _ventaPresentacionController,
+                          label: 'Venta por presentación (opcional)',
+                          icon: Icons.sell_outlined,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: InputConstraints.decimalFormatters(integerDigits: 15, fractionDigits: 0),
+                          validator: (_) => _errorVentaPresentacion,
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ),
                   ],
                 );
               },
@@ -1134,12 +1174,15 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       _SummaryRow(
         'Costo unitario compra',
         _money(
-          _compraPorCantidad && (_parseDouble(_cantidadCompraController.text) ?? 0) > 0
-              ? ((_parseDouble(_valorCompraController.text) ?? 0) / (_parseDouble(_cantidadCompraController.text) ?? 1))
+          _compraPorCantidad && (_unidadesCompra ?? 0) > 0
+              ? ((_parseDouble(_valorCompraController.text) ?? 0) / (_unidadesCompra ?? 1))
               : _parseDouble(_valorCompraController.text),
         ),
       ),
-      _SummaryRow('Valor venta', _money(_parseDouble(_valorVentaController.text))),
+      _SummaryRow(_ventaPresentacion == null ? 'Valor venta' : 'Venta por unidad',
+          _money(_parseDouble(_valorVentaController.text))),
+      if (_ventaPresentacion != null)
+        _SummaryRow('Venta por ${_presentacionCompraController.text.trim()}', _money(_ventaPresentacion)),
       _SummaryRow('Impuesto', _aplicaImpuesto ? '${_porcentajeImpuestoController.text}% aplica' : 'No aplica'),
       _SummaryRow('Inventario actual', '${_formatNumber(inventarioActual)} unidades'),
       _SummaryRow(
@@ -1809,6 +1852,11 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
 
   bool _validatePriceStep() {
     if (_priceFormKey.currentState?.validate() == false) return false;
+    final errorPresentacion = _errorVentaPresentacion;
+    if (errorPresentacion != null) {
+      _showError(errorPresentacion);
+      return false;
+    }
     if (_requiredPositive(_valorCompraController.text) != null ||
         _requiredPositiveOrZero(_valorVentaController.text) != null) {
       _showError('Revisa los valores de compra y venta del producto.');
@@ -1850,7 +1898,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
     if (purchasePrice == null || salePrice == null) return false;
 
     final purchaseQuantity = _compraPorCantidad
-        ? _parseDouble(_cantidadCompraController.text)
+        ? _unidadesCompra
         : null;
     if (_compraPorCantidad &&
         (purchaseQuantity == null || purchaseQuantity <= 0)) {
@@ -1914,7 +1962,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
         'prodFoto': _fotoController.text.trim(),
         'prodFechaVencimiento': _toIsoDate(_fechaVencimiento),
         'prodCompraPorCantidad': _compraPorCantidad ? 1 : 0,
-        'prodCantidadCompra': _compraPorCantidad ? _parseDouble(_cantidadCompraController.text) : null,
+        'prodCantidadCompra': _compraPorCantidad ? _unidadesCompra : null,
         'prodPresentacionCompra': _compraPorCantidad ? _presentacionCompraController.text.trim() : null,
         'prodStockMinimo': _parseDouble(_stockMinimoController.text) ?? 0,
         'prodStockMaximo': _stockMaximoSinLimite
@@ -1953,14 +2001,17 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       );
 
       if (shouldCreatePrice) {
-        await apiClient.post<PreciosResponseModel>(
+        final precioEmpaque = _ventaPresentacion;
+        final respuestaPrecio = await apiClient.post<PreciosResponseModel>(
           '/api/v1/precios',
           <String, dynamic>{
             'prodId': savedProductId,
             'sucuId': savedSucursalId,
             'precEstado': 1,
-            'precValorVenta': venta,
-            'precValorCompra': compra,
+            'precValorVenta': venta.toInt(),
+            'ventaPorPresentacion': precioEmpaque != null,
+            'precValorVentaPresentacion': precioEmpaque?.toInt(),
+            'precValorCompra': compra.toInt(),
             'precFechaInicia': DateTime.now().toIso8601String(),
             'precAplicaImpuesto': _aplicaImpuesto ? 1 : 0,
             'precPorcentajeImpuesto': porcentaje,
@@ -1968,6 +2019,12 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
           },
           (json) => PreciosResponseModel.fromJson(Map<String, dynamic>.from(json as Map)),
         );
+        final precio = respuestaPrecio.data;
+        if (precio == null || precio.prodId != savedProductId || precio.sucuId != savedSucursalId ||
+            precio.precValorVenta != venta || precio.precValorVentaPresentacion != precioEmpaque ||
+            (precioEmpaque != null && precio.precioPresentacionPara(savedProduct) != precioEmpaque)) {
+          throw StateError('El servidor no confirmó los precios de venta solicitados.');
+        }
       }
 
       currentOperation = 'receta e ingredientes';
@@ -2033,6 +2090,7 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       final persisted = await apiClient.get<ProductosResponseModel>(
         '/api/v1/productos/$savedProductId',
         (json) => ProductosResponseModel.fromJson(Map<String, dynamic>.from(json as Map)),
+        queryParameters: {'sucursalId': savedSucursalId},
       );
       final verified = persisted.data;
       if (verified == null ||
@@ -2050,12 +2108,14 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
       // Una falla al actualizar la caché visual no deshace el guardado exitoso.
       // Es importante no decir que el producto no se guardó por este motivo.
       if (mounted) {
+        if (_editing) _editingProduct = verified;
         ref.read(productosProvider.notifier).upsertLocal(verified,
             (item) => item.prodId == verified.prodId && item.sucuId == verified.sucuId);
         if (shouldCreatePrice) {
           ref.invalidate(preciosProvider);
           _originalValorCompra = compra;
           _originalValorVenta = venta;
+          _originalVentaPresentacion = _ventaPresentacion;
           _originalAplicaImpuesto = _aplicaImpuesto;
           _originalPorcentajeImpuesto = porcentaje;
         }
@@ -2153,6 +2213,10 @@ class _ProductosFormPageState extends ConsumerState<ProductosFormPage> {
 
     return !_sameNumber(_originalValorCompra, compra) ||
         !_sameNumber(_originalValorVenta, venta) ||
+        !_sameNumber(_originalVentaPresentacion, _ventaPresentacion) ||
+        (_ventaPresentacion != null &&
+            (_editingProduct?.prodCantidadCompra != _unidadesCompra ||
+                _editingProduct?.prodPresentacionCompra != _presentacionCompraController.text.trim())) ||
         _originalAplicaImpuesto != aplicaImpuesto ||
         !_sameNumber(_originalPorcentajeImpuesto ?? 0.0, aplicaImpuesto ? porcentaje : 0.0);
   }
@@ -3325,6 +3389,7 @@ class _WizardActionButton extends StatelessWidget {
             onPressed: enabled ? onPressed : null,
             style: OutlinedButton.styleFrom(
               foregroundColor: palette.primary,
+              padding: label.isEmpty ? EdgeInsets.zero : null,
               side: BorderSide(color: palette.cardBorder),
               shape: shape,
             ),

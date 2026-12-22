@@ -75,8 +75,10 @@ class MeseroRemoteDataSource {
     );
   }
 
+  bool get catalogoVigente => _productosCache != null && _isFresh(_productosCachedAt);
+
   Future<List<MeseroProductoModel>> listarProductos({bool forceRefresh = false}) async {
-    if (!forceRefresh && _isFresh(_productosCachedAt) && _productosCache != null) {
+    if (!forceRefresh && catalogoVigente) {
       return _productosCache!;
     }
 
@@ -299,38 +301,40 @@ class MeseroRemoteDataSource {
     return response.data!;
   }
 
-  Future<MeseroVentaModel> agregarProducto({
+  Future<MeseroVentaModel> agregarProductos({
     required int cuentaId,
-    required int productoId,
-    int? precioId,
-    double cantidad = 1,
-    List<int> ingredientesExcluidos = const <int>[],
-    List<int> adiciones = const <int>[],
-    String? observacion,
+    required List<MeseroLineaPedido> productos,
   }) async {
-    final response = await _apiClient.post<MeseroVentaModel>(
-      ApiPaths.meseroAgregarProductoCuenta(cuentaId),
-      {
-        'prodId': productoId,
-        if (precioId != null) 'precId': precioId,
-        'cantidad': cantidad,
-        if (ingredientesExcluidos.isNotEmpty) 'ingredientesExcluidos': ingredientesExcluidos,
-        if (adiciones.isNotEmpty) 'adiciones': adiciones,
-        if ((observacion ?? '').trim().isNotEmpty) 'observacion': observacion!.trim(),
-      },
-      (json) => MeseroVentaModel.fromJson(Map<String, dynamic>.from(json as Map)),
-    );
-    return response.data!;
+    final path = ApiPaths.meseroAgregarProductoCuenta(cuentaId);
+    final lote = productos.length > 1;
+    try {
+      final response = await _apiClient.post<MeseroVentaModel>(
+        lote ? '$path/lote' : path,
+        lote
+            ? {'productos': productos.map((linea) => linea.toJson()).toList()}
+            : productos.single.toJson(),
+        (json) => MeseroVentaModel.fromJson(Map<String, dynamic>.from(json as Map)),
+      );
+      return response.data!;
+    } catch (_) {
+      // En el siguiente intento se consulta de nuevo el catálogo de la sucursal.
+      _productosCachedAt = null;
+      rethrow;
+    }
   }
 
   Future<MeseroVentaModel> actualizarCantidadProductoCuenta({
     required int cuentaId,
     required int detalleId,
     required double cantidad,
+    bool porPresentacion = false,
   }) async {
+    if (cantidad < 0 || cantidad % 1 != 0) {
+      throw ArgumentError('Ingresa una cantidad entera.');
+    }
     final response = await _apiClient.put<MeseroVentaModel>(
       ApiPaths.meseroActualizarCantidadProductoCuenta(cuentaId, detalleId),
-      {'cantidad': cantidad},
+      {'cantidad': cantidad.toInt(), if (porPresentacion) 'porPresentacion': true},
       (json) => MeseroVentaModel.fromJson(Map<String, dynamic>.from(json as Map)),
     );
     return response.data!;

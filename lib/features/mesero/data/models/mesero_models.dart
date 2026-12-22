@@ -139,6 +139,10 @@ class MeseroProductoModel {
     this.descripcion,
     this.foto,
     this.precioVenta,
+    this.precioVentaPresentacion,
+    this.cantidadPresentacion,
+    this.nombrePresentacion,
+    this.porPresentacion = false,
     this.tipoControl,
     this.unidadBase,
     this.ingredientes = const <MeseroIngredienteGastroModel>[],
@@ -156,6 +160,47 @@ class MeseroProductoModel {
   final String? descripcion;
   final String? foto;
   final double? precioVenta;
+  final double? precioVentaPresentacion;
+  final double? cantidadPresentacion;
+  final String? nombrePresentacion;
+  final bool porPresentacion;
+
+  String get etiquetaVenta => porPresentacion
+      ? '$nombrePresentacion x${cantidadPresentacion!.toInt()}'
+      : 'Unidad';
+
+  double unidadesBase(double cantidad) =>
+      porPresentacion ? cantidad * cantidadPresentacion! : cantidad;
+
+  bool coincidePresentacion(String query) =>
+      precioVentaPresentacion != null &&
+      ((nombrePresentacion ?? '').toLowerCase().contains(query) ||
+          precioVentaPresentacion.toString().contains(query));
+
+  MeseroProductoModel? get opcionPresentacion {
+    final factor = cantidadPresentacion;
+    final precio = precioVentaPresentacion;
+    if (porPresentacion || prodId == null || precId == null ||
+        (tipoControl ?? 'NORMAL').trim().toUpperCase() != 'NORMAL' ||
+        (unidadBase ?? 'UND').trim().toUpperCase() != 'UND' ||
+        factor == null || !factor.isFinite || factor <= 1 || factor % 1 != 0 ||
+        precio == null || !precio.isFinite || precio <= 0 || precio % 1 != 0) {
+      return null;
+    }
+    final label = (nombrePresentacion ?? '').trim().isEmpty
+        ? 'Paquete'
+        : nombrePresentacion!.trim();
+    return MeseroProductoModel(
+      prodId: prodId, sucuId: sucuId, precId: precId,
+      tipoProductoId: tipoProductoId, tipoProductoNombre: tipoProductoNombre,
+      marcaId: marcaId, marcaNombre: marcaNombre,
+      nombre: "${nombre ?? 'Producto'} · $label x${factor.toInt()}",
+      descripcion: descripcion, foto: foto, precioVenta: precio,
+      cantidadPresentacion: factor, nombrePresentacion: label,
+      porPresentacion: true, tipoControl: tipoControl, unidadBase: unidadBase,
+    );
+  }
+
   final String? tipoControl;
   final String? unidadBase;
   final List<MeseroIngredienteGastroModel> ingredientes;
@@ -173,6 +218,9 @@ class MeseroProductoModel {
         descripcion: json['descripcion']?.toString(),
         foto: json['foto']?.toString() ?? json['prodFoto']?.toString(),
         precioVenta: (json['precioVenta'] as num?)?.toDouble(),
+        precioVentaPresentacion: (json['precioVentaPresentacion'] as num?)?.toDouble(),
+        cantidadPresentacion: (json['cantidadPresentacion'] as num?)?.toDouble(),
+        nombrePresentacion: json['nombrePresentacion']?.toString(),
         tipoControl: json['tipoControl']?.toString(),
         unidadBase: json['unidadBase']?.toString(),
         ingredientes: (json['ingredientes'] as List? ?? const [])
@@ -186,6 +234,39 @@ class MeseroProductoModel {
       );
 }
 
+/// La cantidad comercial viaja sin transformar. El servidor determina el
+/// factor y el precio a partir del producto y la tarifa vigente.
+class MeseroLineaPedido {
+  const MeseroLineaPedido({
+    required this.producto,
+    required this.cantidad,
+    this.ingredientesExcluidos = const [],
+    this.adiciones = const [],
+    this.observacion,
+  });
+
+  final MeseroProductoModel producto;
+  final double cantidad;
+  final List<int> ingredientesExcluidos;
+  final List<int> adiciones;
+  final String? observacion;
+
+  Map<String, dynamic> toJson() {
+    if (producto.prodId == null || cantidad <= 0 || cantidad % 1 != 0) {
+      throw ArgumentError('Selecciona un producto y una cantidad entera positiva.');
+    }
+    return {
+      'prodId': producto.prodId,
+      if (producto.precId != null) 'precId': producto.precId,
+      'cantidad': cantidad.toInt(),
+      if (producto.porPresentacion) 'porPresentacion': true,
+      if (ingredientesExcluidos.isNotEmpty) 'ingredientesExcluidos': ingredientesExcluidos,
+      if (adiciones.isNotEmpty) 'adiciones': adiciones,
+      if ((observacion ?? '').trim().isNotEmpty) 'observacion': observacion!.trim(),
+    };
+  }
+}
+
 class MeseroDetalleProductoModel {
   const MeseroDetalleProductoModel({
     this.detalleId,
@@ -193,8 +274,11 @@ class MeseroDetalleProductoModel {
     this.precioId,
     this.productoId,
     this.productoNombre,
+    this.nombreProductoBase,
     this.productoFoto,
     this.cantidad,
+    this.cantidadPresentacion,
+    this.nombrePresentacion,
     this.valorUnitario,
     this.precioAdicionalUnitario,
     this.subtotal,
@@ -210,8 +294,14 @@ class MeseroDetalleProductoModel {
   final int? precioId;
   final int? productoId;
   final String? productoNombre;
+  final String? nombreProductoBase;
   final String? productoFoto;
   final double? cantidad;
+  final double? cantidadPresentacion;
+  final String? nombrePresentacion;
+  bool get porPresentacion => (cantidadPresentacion ?? 1) > 1;
+  double get cantidadBase => (cantidad ?? 0) * (cantidadPresentacion ?? 1);
+
   final double? valorUnitario;
   final double? precioAdicionalUnitario;
   final double? subtotal;
@@ -221,15 +311,28 @@ class MeseroDetalleProductoModel {
   final String? personalizacion;
   final bool? pagado;
 
+  static String? _nombreDetalle(Map<String, dynamic> json) {
+    final nombre = json['productoNombre']?.toString();
+    final factor = (json['cantidadPresentacion'] as num?)?.toDouble();
+    if (factor == null || factor <= 1) return nombre;
+    return "${nombre ?? 'Producto'} · ${json['nombrePresentacion'] ?? 'Paquete'} x${factor.toInt()}";
+  }
+
   factory MeseroDetalleProductoModel.fromJson(Map<String, dynamic> json) => MeseroDetalleProductoModel(
         detalleId: (json['detalleId'] as num?)?.toInt(),
         cuentaId: (json['cuentaId'] as num?)?.toInt(),
         precioId: (json['precioId'] as num?)?.toInt(),
         productoId: (json['productoId'] as num?)?.toInt(),
-        productoNombre: json['productoNombre']?.toString(),
+        productoNombre: _nombreDetalle(json),
+        nombreProductoBase: json['productoNombre']?.toString(),
         productoFoto: json['productoFoto']?.toString() ?? json['foto']?.toString(),
-        cantidad: (json['cantidad'] as num?)?.toDouble(),
-        valorUnitario: (json['valorUnitario'] as num?)?.toDouble(),
+        cantidad: (json['cantidad'] as num?)?.toDouble() == null ? null :
+            (json['cantidad'] as num).toDouble() /
+                ((json['cantidadPresentacion'] as num?)?.toDouble() ?? 1),
+        cantidadPresentacion: (json['cantidadPresentacion'] as num?)?.toDouble(),
+        nombrePresentacion: json['nombrePresentacion']?.toString(),
+        valorUnitario: (json['precioPresentacion'] as num?)?.toDouble() ??
+            (json['valorUnitario'] as num?)?.toDouble(),
         precioAdicionalUnitario: (json['precioAdicionalUnitario'] as num?)?.toDouble(),
         subtotal: (json['subtotal'] as num?)?.toDouble(),
         descuentoTipo: json['descuentoTipo']?.toString(),

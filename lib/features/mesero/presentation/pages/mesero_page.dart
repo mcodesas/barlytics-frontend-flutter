@@ -265,6 +265,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
   late Future<void> _future;
   List<MeseroMesaResumenModel> _mesas = const [];
   List<MeseroProductoModel> _productos = const [];
+
   List<MeseroMedioPagoModel> _mediosPago = const [];
   List<MeseroVentaModel> _ventasDirectasAbiertas = const [];
   MeseroVentaModel? _ventaActiva;
@@ -384,6 +385,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
   }
 
   Future<void> _reload() async {
+    _dataSource.invalidateCatalogCache();
     final future = _load();
     setState(() {
       _future = future;
@@ -534,7 +536,8 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
           marcaProducto.toLowerCase().contains(query) ||
           tipoId.contains(query) ||
           marcaId.contains(query) ||
-          precio.contains(query);
+          precio.contains(query) ||
+          producto.coincidePresentacion(query);
       final matchesTipo = tipo.isEmpty || tipoProducto.toLowerCase() == tipo;
       final matchesMarca = marca.isEmpty || marcaProducto.toLowerCase() == marca;
       return matchesText && matchesTipo && matchesMarca;
@@ -586,7 +589,9 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
     final productoId = producto.prodId;
     final detalleProductoId = detalle.productoId;
     if (productoId != null && detalleProductoId != null) {
-      return productoId == detalleProductoId;
+      return productoId == detalleProductoId &&
+          producto.porPresentacion == detalle.porPresentacion &&
+          (!producto.porPresentacion || producto.cantidadPresentacion == detalle.cantidadPresentacion);
     }
 
     final productoNombre = (producto.nombre ?? '').trim().toLowerCase();
@@ -740,7 +745,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
     for (final cuenta in venta.cuentas) {
       for (final detalle in cuenta.productos) {
         final productoId = detalle.productoId;
-        final cantidad = (detalle.cantidad ?? 0).toDouble();
+        final cantidad = detalle.cantidadBase;
         if (productoId == null || cantidad <= 0) continue;
         acumulado[productoId] = (acumulado[productoId] ?? 0) + cantidad;
       }
@@ -1610,9 +1615,9 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
             for (final detalle in cuenta.productos) {
               final productoId = detalle.productoId;
               if (productoId == null) continue;
-              cantidadesPorProducto[productoId] = (cantidadesPorProducto[productoId] ?? 0) + (detalle.cantidad ?? 0);
+              cantidadesPorProducto[productoId] = (cantidadesPorProducto[productoId] ?? 0) + detalle.cantidadBase;
               totalesPorProducto[productoId] = (totalesPorProducto[productoId] ?? 0) + (detalle.subtotal ?? 0);
-              nombresPorProducto[productoId] = detalle.productoNombre ?? 'Producto $productoId';
+              nombresPorProducto[productoId] = detalle.nombreProductoBase ?? detalle.productoNombre ?? 'Producto $productoId';
             }
           }
         }
@@ -2994,7 +2999,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
       return;
     }
 
-    if (_productos.isEmpty) {
+    if (_productos.isEmpty || !_dataSource.catalogoVigente) {
       setState(() => _processing = true);
       try {
         final productos = await _dataSource.listarProductos();
@@ -3033,7 +3038,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
       cantidadesPedidasHoy,
     );
 
-    final panel = _AgregarProductosOverlayPanel(
+    final panel = PanelAgregarProductos(
       cuenta: cuenta,
       productos: productosOrdenados,
       cantidadesPedidasHoy: cantidadesPedidasHoy,
@@ -3086,29 +3091,21 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
 
   Future<bool> _agregarProductosDesdePanel(
     MeseroCuentaModel cuenta,
-    Map<int, double> cantidades, {
+    Map<MeseroProductoModel, double> cantidades, {
     bool mantenerVistaMesas = false,
     bool mostrarMensaje = true,
   }) async {
     final cuentaId = cuenta.cuentaId;
     if (cuentaId == null || cantidades.isEmpty) return false;
 
-    MeseroVentaModel? ventaActualizada;
+    final lineas = <MeseroLineaPedido>[];
     var unidadesAgregadas = 0.0;
-    var productosAgregados = 0;
+    final productos = <int>{};
 
     try {
       for (final entry in cantidades.entries) {
-        if (entry.value <= 0) continue;
-        MeseroProductoModel? producto;
-        for (final item in _productos) {
-          if (item.prodId == entry.key) {
-            producto = item;
-            break;
-          }
-        }
-        final productoSeleccionado = producto;
-        if (productoSeleccionado == null || productoSeleccionado.prodId == null) continue;
+        final productoSeleccionado = entry.key;
+        if (entry.value <= 0 || productoSeleccionado.prodId == null) continue;
 
         final prepared =
             (productoSeleccionado.tipoControl ?? '').trim().toUpperCase() ==
@@ -3129,22 +3126,21 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
         }
 
         final cantidad = decision?.cantidad ?? entry.value;
-        ventaActualizada = await _dataSource.agregarProducto(
-          cuentaId: cuentaId,
-          productoId: productoSeleccionado.prodId!,
-          precioId: productoSeleccionado.precId,
+        lineas.add(MeseroLineaPedido(
+          producto: productoSeleccionado,
           cantidad: cantidad,
-          ingredientesExcluidos:
-              decision?.ingredientesExcluidos ?? const <int>[],
+          ingredientesExcluidos: decision?.ingredientesExcluidos ?? const <int>[],
           adiciones: decision?.adiciones ?? const <int>[],
           observacion: decision?.observacion,
-        );
-        unidadesAgregadas += cantidad;
-        productosAgregados++;
+        ));
+        unidadesAgregadas += productoSeleccionado.unidadesBase(cantidad);
+        productos.add(productoSeleccionado.prodId!);
       }
 
-      if (ventaActualizada == null || !mounted) return false;
-      final updated = ventaActualizada;
+      if (lineas.isEmpty || !mounted) return false;
+      final productosAgregados = productos.length;
+      final updated = await _dataSource.agregarProductos(cuentaId: cuentaId, productos: lineas);
+      if (!mounted) return false;
       setState(() {
         _ventaActiva = updated;
         _mostrandoDetalleVenta = !mantenerVistaMesas;
@@ -3453,7 +3449,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
   }
 
   Future<void> _mostrarVentaDirectaRapida(MeseroVentaModel venta) async {
-    if (_productos.isEmpty) {
+    if (_productos.isEmpty || !_dataSource.catalogoVigente) {
       setState(() => _processing = true);
       try {
         final productos = await _dataSource.listarProductos();
@@ -3513,7 +3509,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
     final productosOrdenados = _ordenarProductosPorPedidosHoy(_productos, cantidadesPedidasHoy);
 
     final cuentaDirecta = cuenta!;
-    final panel = _AgregarProductosOverlayPanel(
+    final panel = PanelAgregarProductos(
       cuenta: cuentaDirecta,
       productos: productosOrdenados,
       cantidadesPedidasHoy: cantidadesPedidasHoy,
@@ -3623,7 +3619,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
 
   Future<bool> _procesarVentaDirectaRapida(
     MeseroCuentaModel cuenta,
-    Map<int, double> cantidades,
+    Map<MeseroProductoModel, double> cantidades,
     bool cobrar,
   ) async {
     var agregados = false;
@@ -3683,6 +3679,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
         cuentaId: cuentaId,
         detalleId: detalleId,
         cantidad: cantidad.clamp(0, 9999).toDouble(),
+        porPresentacion: producto.porPresentacion,
       );
       if (!mounted) return response;
       final updated = _preservarOrdenProductosVenta(_ventaActiva, response);
@@ -3899,7 +3896,8 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
               final descripcion = (producto.descripcion ?? '').toLowerCase();
               final id = (producto.prodId?.toString() ?? '').toLowerCase();
               final precio = (producto.precioVenta?.toString() ?? '').toLowerCase();
-              return nombre.contains(query) || descripcion.contains(query) || id.contains(query) || precio.contains(query);
+              return nombre.contains(query) || descripcion.contains(query) || id.contains(query) ||
+                  precio.contains(query) || producto.coincidePresentacion(query);
             }).toList(growable: false);
           }
 
@@ -4530,6 +4528,7 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
         cuentaId: cuentaId,
         detalleId: detalleId,
         cantidad: nuevaCantidad,
+        porPresentacion: producto.porPresentacion,
       );
       if (!mounted) return;
       final updated = _preservarOrdenProductosVenta(_ventaActiva, updatedResponse);
@@ -4800,13 +4799,13 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
       return;
     }
 
-    final cantidad = await showDialog<double>(
+    final seleccion = await showDialog<(MeseroProductoModel, double)>(
       context: context,
       builder: (context) => _CantidadProductoDialog(producto: producto),
     );
 
-    if (cantidad == null || cantidad <= 0) return;
-    await _agregarProducto(cuentaId, producto, cantidad: cantidad);
+    if (seleccion == null || seleccion.$2 <= 0 || !mounted) return;
+    await _agregarProducto(cuentaId, seleccion.$1, cantidad: seleccion.$2);
   }
 
   Future<void> _agregarProducto(
@@ -4820,14 +4819,17 @@ class _MeseroPageState extends ConsumerState<MeseroPage> {
     if (producto.prodId == null) return;
     setState(() => _processing = true);
     try {
-      final venta = await _dataSource.agregarProducto(
+      final venta = await _dataSource.agregarProductos(
         cuentaId: cuentaId,
-        productoId: producto.prodId!,
-        precioId: producto.precId,
-        cantidad: cantidad,
-        ingredientesExcluidos: ingredientesExcluidos,
-        adiciones: adiciones,
-        observacion: observacion,
+        productos: [
+          MeseroLineaPedido(
+            producto: producto,
+            cantidad: cantidad,
+            ingredientesExcluidos: ingredientesExcluidos,
+            adiciones: adiciones,
+            observacion: observacion,
+          ),
+        ],
       );
       final future = _load();
       final volverACuenta = _irACuentaDespuesAgregarProducto;
@@ -15819,7 +15821,8 @@ class _DetalleHistorialVentaPageState extends ConsumerState<_DetalleHistorialVen
     );
     final totalPropina = venta.propina ?? venta.cuentas.fold<double>(0, (sum, cuenta) => sum + (cuenta.propina ?? 0));
     final totalCambio = pagos.fold<double>(0, (sum, item) => sum + (item.pago.cambio ?? 0));
-    final totalUnidades = productos.fold<double>(0, (sum, producto) => sum + producto.cantidad);
+    final totalUnidades = venta.cuentas.expand((cuenta) => cuenta.productos)
+        .fold<double>(0, (sum, producto) => sum + producto.cantidadBase);
 
     final productosPanel = _HistorialFacturaProductos(productos: productos);
     final cuentasPanel = _HistorialCuentasPanel(venta: venta);
@@ -20528,8 +20531,8 @@ class _SumarCantidadProductoDialogState extends ConsumerState<_SumarCantidadProd
   }
 }
 
-class _AgregarProductosOverlayPanel extends ConsumerStatefulWidget {
-  const _AgregarProductosOverlayPanel({
+class PanelAgregarProductos extends ConsumerStatefulWidget {
+  const PanelAgregarProductos({
     required this.cuenta,
     required this.productos,
     required this.cantidadesPedidasHoy,
@@ -20546,22 +20549,27 @@ class _AgregarProductosOverlayPanel extends ConsumerStatefulWidget {
   final MeseroCuentaModel cuenta;
   final List<MeseroProductoModel> productos;
   final Map<int, double> cantidadesPedidasHoy;
-  final Future<bool> Function(Map<int, double> cantidades) onConfirmar;
+  final Future<bool> Function(Map<MeseroProductoModel, double> cantidades) onConfirmar;
   final bool ventaDirectaRapida;
   final int? ventaId;
-  final Future<bool> Function(Map<int, double> cantidades, bool cobrar)? onConfirmarRapido;
+  final Future<bool> Function(Map<MeseroProductoModel, double> cantidades, bool cobrar)? onConfirmarRapido;
   final Future<MeseroVentaModel?> Function(MeseroDetalleProductoModel producto, double cantidad)? onActualizarProductoExistente;
   final Future<MeseroVentaModel?> Function(MeseroDetalleProductoModel producto)? onEliminarProductoExistente;
   final Future<MeseroVentaModel?> Function()? onDescuentoCuentaExistente;
   final Future<MeseroVentaModel?> Function(MeseroDetalleProductoModel producto)? onDescuentoProductoExistente;
 
   @override
-  ConsumerState<_AgregarProductosOverlayPanel> createState() => _AgregarProductosOverlayPanelState();
+  ConsumerState<PanelAgregarProductos> createState() => _PanelAgregarProductosState();
 }
 
-class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductosOverlayPanel> {
+class _PanelAgregarProductosState extends ConsumerState<PanelAgregarProductos> {
   final TextEditingController _busquedaController = TextEditingController();
-  final Map<int, double> _cantidades = <int, double>{};
+  // Las opciones conservan su identidad al buscar, reordenar o editar la selección.
+  late final _presentaciones = <MeseroProductoModel, MeseroProductoModel>{
+    for (final producto in widget.productos)
+      if (producto.opcionPresentacion case final opcion?) producto: opcion,
+  };
+  final _cantidades = <MeseroProductoModel, double>{};
   String? _tipoSeleccionado;
   bool _guardando = false;
   late MeseroCuentaModel _cuentaActual;
@@ -20607,6 +20615,7 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
           descripcion.contains(query) ||
           marca.contains(query) ||
           categoria.contains(query) ||
+          producto.coincidePresentacion(query) ||
           codigo.contains(query);
     }).toList(growable: false);
 
@@ -20619,42 +20628,39 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
     final productoId = producto.prodId;
     if (productoId == null) return 0;
     return _cuentaActual.productos.fold<double>(0, (total, detalle) {
-      return detalle.productoId == productoId ? total + (detalle.cantidad ?? 0) : total;
+      final mismaOpcion = detalle.productoId == productoId &&
+          detalle.porPresentacion == producto.porPresentacion &&
+          (!producto.porPresentacion || detalle.cantidadPresentacion == producto.cantidadPresentacion);
+      return mismaOpcion ? total + (detalle.cantidad ?? 0) : total;
     });
   }
 
-  double get _totalUnidades => _cantidades.values.fold<double>(0, (sum, value) => sum + value);
+  double get _totalUnidades => _cantidades.entries.fold<double>(
+        0, (total, entry) => total + entry.key.unidadesBase(entry.value),
+      );
 
-  int get _totalProductos => _cantidades.values.where((value) => value > 0).length;
+  int get _totalProductos => _cantidades.keys.map((p) => p.prodId).toSet().length;
 
-  double get _totalValor {
-    var total = 0.0;
-    for (final producto in widget.productos) {
-      final productoId = producto.prodId;
-      if (productoId == null) continue;
-      total += (_cantidades[productoId] ?? 0) * (producto.precioVenta ?? 0);
-    }
-    return total;
-  }
+  double get _totalValor => _cantidades.entries.fold<double>(
+        0, (total, entry) => total + entry.value * (entry.key.precioVenta ?? 0),
+      );
 
   void _cambiarCantidad(MeseroProductoModel producto, double diferencia) {
-    final productoId = producto.prodId;
-    if (productoId == null || _guardando) return;
-    final actual = _cantidades[productoId] ?? 0;
+    if (producto.prodId == null || _guardando) return;
+    final actual = _cantidades[producto] ?? 0;
     final nueva = (actual + diferencia).clamp(0, 9999).toDouble();
     setState(() {
       if (nueva <= 0) {
-        _cantidades.remove(productoId);
+        _cantidades.remove(producto);
       } else {
-        _cantidades[productoId] = nueva;
+        _cantidades[producto] = nueva;
       }
     });
   }
 
   Future<void> _editarCantidad(MeseroProductoModel producto) async {
-    final productoId = producto.prodId;
-    if (productoId == null || _guardando) return;
-    final actual = _cantidades[productoId] ?? 0;
+    if (producto.prodId == null || _guardando) return;
+    final actual = _cantidades[producto] ?? 0;
     final cantidad = await showDialog<double>(
       context: context,
       builder: (dialogContext) => _CantidadAgregarDesdePanelDialog(
@@ -20665,9 +20671,9 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
     if (cantidad == null || !mounted) return;
     setState(() {
       if (cantidad <= 0) {
-        _cantidades.remove(productoId);
+        _cantidades.remove(producto);
       } else {
-        _cantidades[productoId] = cantidad;
+        _cantidades[producto] = cantidad;
       }
     });
   }
@@ -20774,7 +20780,7 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
     final tieneProductosActuales = _cuentaActual.productos.isNotEmpty;
     if (_guardando || (!cobrar && _cantidades.isEmpty) || (cobrar && _cantidades.isEmpty && !tieneProductosActuales)) return;
     setState(() => _guardando = true);
-    final cantidades = Map<int, double>.from(_cantidades);
+    final cantidades = Map<MeseroProductoModel, double>.of(_cantidades);
     final success = widget.ventaDirectaRapida && widget.onConfirmarRapido != null
         ? await widget.onConfirmarRapido!(cantidades, cobrar)
         : await widget.onConfirmar(cantidades);
@@ -20816,9 +20822,12 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
                 ],
         ),
         clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        child: LayoutBuilder(builder: (context, constraints) {
+          final alturaMinima = widget.ventaDirectaRapida && _cuentaActual.productos.isNotEmpty
+              ? 860.0
+              : widget.ventaDirectaRapida ? 760.0 : 530.0;
+          final usarScroll = constraints.maxHeight < alturaMinima;
+          final cabecera = <Widget>[
             if (mobile)
               Center(
                 child: Container(
@@ -20835,19 +20844,37 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
             if (widget.ventaDirectaRapida) _buildVentaDirectaSelectionTray(palette),
             _buildSearchAndFilters(palette),
             Divider(height: 1, color: palette.cardBorder),
-            Expanded(child: _buildContenidoProductos(palette, productos)),
-            _buildFooter(palette, nombreCuenta),
-          ],
-        ),
+          ];
+          final pie = _buildFooter(palette, nombreCuenta);
+          // Si el teclado reduce la altura disponible, la cabecera comparte
+          // el desplazamiento del catálogo y los botones siguen accesibles.
+          final desplazarPie = constraints.maxHeight < 400;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!usarScroll) ...cabecera,
+              Expanded(
+                child: CustomScrollView(
+                  slivers: [
+                    if (usarScroll) SliverList.list(children: cabecera),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 22),
+                      sliver: _buildContenidoProductos(palette, productos),
+                    ),
+                    if (desplazarPie) SliverToBoxAdapter(child: pie),
+                  ],
+                ),
+              ),
+              if (!desplazarPie) pie,
+            ],
+          );
+        }),
       ),
     );
   }
 
   Widget _buildVentaDirectaSelectionTray(AppPalette palette) {
-    final seleccionados = widget.productos.where((producto) {
-      final productoId = producto.prodId;
-      return productoId != null && (_cantidades[productoId] ?? 0) > 0;
-    }).toList(growable: false);
+    final seleccionados = _cantidades.keys.toList(growable: false);
     final existentes = _cuentaActual.productos;
     final totalActual = _cuentaActual.total ?? _cuentaActual.subtotalProductos ?? 0;
     final totalProyectado = totalActual + _totalValor;
@@ -20894,7 +20921,7 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
                     const SizedBox(height: 1),
                     Text(
                       tieneItems
-                          ? '${existentes.length + seleccionados.length} productos visibles en la selección'
+                          ? '${existentes.length + seleccionados.length} ${existentes.length + seleccionados.length == 1 ? 'renglón' : 'renglones'} en la selección'
                           : 'Toca + en un producto y aparecerá aquí inmediatamente.',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -21046,7 +21073,7 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
     MeseroProductoModel producto,
   ) {
     final productoId = producto.prodId;
-    final cantidad = productoId == null ? 0.0 : (_cantidades[productoId] ?? 0);
+    final cantidad = _cantidades[producto] ?? 0.0;
     final subtotal = cantidad * (producto.precioVenta ?? 0);
     final nombre = producto.nombre ?? 'Producto ${productoId ?? '-'}';
 
@@ -21118,11 +21145,11 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
 
   Widget _buildContenidoProductos(AppPalette palette, List<MeseroProductoModel> productos) {
     final existentes = _cuentaActual.productos;
-    if (!widget.ventaDirectaRapida && productos.isEmpty) return _buildEmpty(palette);
-    if (widget.ventaDirectaRapida && productos.isEmpty && existentes.isEmpty) return _buildEmpty(palette);
+    if (productos.isEmpty && (!widget.ventaDirectaRapida || existentes.isEmpty)) {
+      return SliverToBoxAdapter(child: _buildEmpty(palette));
+    }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 22),
+    return SliverList.list(
       children: [
         if (widget.ventaDirectaRapida && existentes.isNotEmpty) ...[
           Row(
@@ -21481,11 +21508,12 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
     AppPalette palette,
     MeseroProductoModel producto,
   ) {
-    final productoId = producto.prodId;
-    final cantidad = productoId == null ? 0.0 : (_cantidades[productoId] ?? 0);
+    final presentacion = _presentaciones[producto];
+    final cantidad = _cantidades[producto] ?? 0.0;
+    final empaques = _cantidades[presentacion] ?? 0.0;
     final cantidadActual = _cantidadActualEnCuenta(producto);
-    final cantidadPedidaHoy = productoId == null ? 0.0 : (widget.cantidadesPedidasHoy[productoId] ?? 0);
-    final selected = cantidad > 0;
+    final cantidadPedidaHoy = widget.cantidadesPedidasHoy[producto.prodId] ?? 0.0;
+    final selected = cantidad > 0 || empaques > 0;
     final marca = (producto.marcaNombre ?? '').trim();
     final tipo = (producto.tipoProductoNombre ?? '').trim();
     final meta = [marca, tipo].where((value) => value.isNotEmpty).join(' · ');
@@ -21542,7 +21570,9 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
-                          CurrencyUtils.format(producto.precioVenta),
+                          presentacion == null
+                              ? CurrencyUtils.format(producto.precioVenta)
+                              : 'Unidad · ${CurrencyUtils.format(producto.precioVenta)}',
                           style: TextStyle(color: palette.secondary, fontWeight: FontWeight.w900, fontSize: 14),
                         ),
                         if (cantidadPedidaHoy > 0)
@@ -21585,6 +21615,42 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
             ],
           );
           final controls = _buildQuantityControl(palette, producto, cantidad);
+          if (presentacion != null) {
+            final enCuenta = _cantidadActualEnCuenta(presentacion);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (compact) ...[
+                  info,
+                  const SizedBox(height: 8),
+                  Align(alignment: Alignment.centerRight, child: controls),
+                ] else
+                  Row(children: [Expanded(child: info), const SizedBox(width: 12), controls]),
+                Divider(height: 20, color: palette.cardBorder),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(presentacion.etiquetaVenta,
+                            style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w800)),
+                        Text(CurrencyUtils.format(presentacion.precioVenta),
+                            style: TextStyle(color: palette.secondary, fontWeight: FontWeight.w900)),
+                        if (enCuenta > 0)
+                          Text('En cuenta: ${_formatCantidadGeneral(enCuenta)}',
+                              style: TextStyle(color: palette.primary, fontSize: 11)),
+                      ],
+                    ),
+                    _buildQuantityControl(palette, presentacion, empaques),
+                  ],
+                ),
+              ],
+            );
+          }
 
           if (compact) {
             return Column(
@@ -21614,6 +21680,7 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
     double cantidad,
   ) {
     return Container(
+      key: ValueKey('cantidad-${producto.prodId}-${producto.porPresentacion ? 'presentacion' : 'unidad'}'),
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: palette.surface.withOpacity(0.88),
@@ -21695,13 +21762,11 @@ class _AgregarProductosOverlayPanelState extends ConsumerState<_AgregarProductos
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      widget.ventaDirectaRapida
-                          ? (hasSelection
-                              ? '$_totalProductos productos seleccionados · Total ${CurrencyUtils.format(totalProyectado)}'
-                              : '${_cuentaActual.productos.length} productos en la venta')
-                          : (hasSelection
-                              ? '$_totalProductos ${_totalProductos == 1 ? 'producto' : 'productos'} · ${_formatCantidadGeneral(_totalUnidades)} unidades'
-                              : 'Selecciona los productos del pedido'),
+                      hasSelection
+                          ? '$_totalProductos ${_totalProductos == 1 ? 'producto' : 'productos'} · ${_formatCantidadGeneral(_totalUnidades)} unidades'
+                          : widget.ventaDirectaRapida
+                              ? '${_cuentaActual.productos.length} productos en la venta'
+                              : 'Selecciona los productos del pedido',
                       style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w900),
                     ),
                     const SizedBox(height: 3),
@@ -22467,6 +22532,7 @@ class _CantidadProductoDialog extends ConsumerStatefulWidget {
 }
 
 class _CantidadProductoDialogState extends ConsumerState<_CantidadProductoDialog> {
+  bool _porPresentacion = false;
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _cantidadController;
 
@@ -22497,7 +22563,8 @@ class _CantidadProductoDialogState extends ConsumerState<_CantidadProductoDialog
   @override
   Widget build(BuildContext context) {
     final palette = ref.watch(selectedAppPaletteProvider);
-    final producto = widget.producto;
+    final presentacion = widget.producto.opcionPresentacion;
+    final producto = _porPresentacion && presentacion != null ? presentacion : widget.producto;
     final cantidad = _parseCantidad(_cantidadController.text);
     final precio = producto.precioVenta ?? 0;
     final total = cantidad * precio;
@@ -22535,6 +22602,21 @@ class _CantidadProductoDialogState extends ConsumerState<_CantidadProductoDialog
                   ),
                 ],
               ),
+              if (presentacion != null) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final opcion in [widget.producto, presentacion])
+                      ChoiceChip(
+                        label: Text(opcion.etiquetaVenta, overflow: TextOverflow.ellipsis),
+                        selectedColor: palette.secondary.withOpacity(0.18),
+                        selected: opcion.porPresentacion == _porPresentacion,
+                        onSelected: (_) => setState(() => _porPresentacion = opcion.porPresentacion),
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 14),
               Container(
                 width: double.infinity,
@@ -22542,7 +22624,7 @@ class _CantidadProductoDialogState extends ConsumerState<_CantidadProductoDialog
                 decoration: BoxDecoration(color: palette.background.withOpacity(palette.darkBackground ? 0.50 : 0.68), borderRadius: BorderRadius.circular(16), border: Border.all(color: palette.cardBorder)),
                 child: Row(
                   children: [
-                    Expanded(child: _datoCantidadDialog('Precio unitario', CurrencyUtils.format(precio))),
+                    Expanded(child: _datoCantidadDialog(_porPresentacion ? 'Precio por presentación' : 'Precio unitario', CurrencyUtils.format(precio))),
                     Expanded(child: _datoCantidadDialog('Total', CurrencyUtils.format(total), alignEnd: true)),
                   ],
                 ),
@@ -22598,7 +22680,7 @@ class _CantidadProductoDialogState extends ConsumerState<_CantidadProductoDialog
         FilledButton.icon(
           onPressed: () {
             if (!(_formKey.currentState?.validate() ?? false)) return;
-            Navigator.of(context).pop(_parseCantidad(_cantidadController.text));
+            Navigator.of(context).pop((producto, cantidad));
           },
           icon: const Icon(Icons.add_shopping_cart_rounded),
           label: const Text('Agregar'),
