@@ -28,7 +28,7 @@ jobs:
         if: success() || failure()
         run: flutter analyze --no-fatal-warnings --no-fatal-infos
       - name: Revisar tamaños con ejemplos ficticios
-        if: success()
+        if: success() || failure()
         run: |
           mkdir -p build/qa-documentos
           cat > test/features/documentos/preview_test.dart <<'DART'
@@ -79,10 +79,11 @@ jobs:
             });
           }
           DART
+          export FLUTTER_ROOT="$(dirname "$(dirname "$(realpath "$(command -v flutter)")")")"
           flutter test test/features/documentos/preview_test.dart --reporter expanded
           rm test/features/documentos/preview_test.dart
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: success() || failure()
         with:
           name: revision-de-pantallas
           path: build/qa-documentos/*.png

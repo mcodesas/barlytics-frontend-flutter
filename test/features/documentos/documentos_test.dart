@@ -39,6 +39,7 @@ void tamano(WidgetTester tester, Size size) {
 Widget listado(List<Documento> docs) {
   return ProviderScope(
     overrides: [
+      documentosApiProvider.overrideWith((ref, sucursal) => DocumentosApi(Dio(), sucursal)),
       documentosProvider.overrideWith((ref, consulta) async => consulta.historial ? <Documento>[] : docs),
     ],
     child: MaterialApp(
@@ -116,11 +117,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.ensureVisible(find.text('Vencidos (1)'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Vencidos (1)'));
       await tester.pumpAndSettle();
       expect(find.text('Póliza'), findsOneWidget);
       expect(find.textContaining('inspección'), findsNothing);
       await tester.ensureVisible(find.text('Historial'));
+      await tester.pumpAndSettle();
+      expect(find.text('Historial').hitTestable(), findsOneWidget);
       await tester.tap(find.text('Historial'));
       await tester.pumpAndSettle();
       expect(find.text('Volver a activos'), findsOneWidget);

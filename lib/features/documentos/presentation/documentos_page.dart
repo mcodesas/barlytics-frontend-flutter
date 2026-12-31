@@ -250,7 +250,8 @@ class _DocumentosSucursalState extends ConsumerState<DocumentosSucursal> {
               color: paleta.secondary,
               onRefresh: () async {
                 try {
-                  await ref.refresh(documentosProvider(_consulta).future);
+                  ref.invalidate(documentosProvider(_consulta));
+                  await ref.read(documentosProvider(_consulta).future);
                 } catch (_) {
                   // El estado de error permite reintentar desde el listado.
                 }
