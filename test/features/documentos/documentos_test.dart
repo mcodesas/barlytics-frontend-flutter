@@ -44,6 +44,7 @@ Widget listado(List<Documento> docs) {
     ],
     child: MaterialApp(
       theme: AppTheme.dark,
+      debugShowCheckedModeBanner: false,
       home: const DocumentosSucursal(sucursal: 7, nombre: 'Sucursal Centro'),
     ),
   );
@@ -171,6 +172,44 @@ void main() {
     await tester.tap(find.text('Renovar'));
     await tester.pumpAndSettle();
     expect(resultado, {'nombre': 'Certificado de Bomberos', 'entidad': 'Entidad de prueba', 'diasAviso': '30'});
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Edita costos y conserva la fecha y el adjunto si no se sustituyen', (tester) async {
+    tamano(tester, const Size(390, 760));
+    Map<String, String>? datos;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.dark,
+      home: Scaffold(body: Builder(builder: (context) => TextButton(
+        onPressed: () => showDialog<bool>(
+          context: context,
+          builder: (_) => DocumentoForm(
+            sucursal: 'Centro', original: Documento.fromJson(ejemplo()),
+            guardar: (campos, archivo) async {
+              expect(archivo, isNull);
+              datos = campos;
+            },
+          ),
+        ),
+        child: const Text('Editar'),
+      ))),
+    ));
+    await tester.tap(find.text('Editar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Se conservará el archivo'), findsOneWidget);
+    expect(find.text('05/01/2027'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('diasAviso')), '366');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Elige entre 0 y 365 días.'), findsOneWidget);
+    expect(datos, isNull);
+    await tester.enterText(find.byKey(const ValueKey('diasAviso')), '15');
+    await tester.enterText(find.byKey(const ValueKey('costo')), '92000');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(datos?['costo'], '92000');
+    expect(datos?['vencimiento'], '2027-01-05');
+    expect(datos?['diasAviso'], '15');
     expect(tester.takeException(), isNull);
   });
 

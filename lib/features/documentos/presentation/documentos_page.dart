@@ -199,12 +199,23 @@ class _DocumentosSucursalState extends ConsumerState<DocumentosSucursal> {
         : Row(children: [Expanded(child: titulo), const SizedBox(width: 12), acciones]));
   }
 
-  Widget _filtros(List<Documento> docs) {
+  Widget _filtros(List<Documento> docs, AppPalette paleta, double ancho) {
+    final compacto = ancho < 500;
     final proximos = docs.where((d) => d.vigencia.proximo).length;
     final vencidos = docs.where((d) => d.vigencia.vencido).length;
     Widget filtro(_Filtro opcion, String texto) => ChoiceChip(
       selected: _filtro == opcion,
       label: Text(texto),
+      showCheckmark: !compacto,
+      selectedColor: paleta.actionColor,
+      checkmarkColor: paleta.onAction,
+      labelStyle: TextStyle(
+        fontWeight: FontWeight.w800,
+        color: _filtro == opcion ? paleta.onAction : paleta.textPrimary,
+        fontSize: compacto ? 13 : 14,
+      ),
+      labelPadding: compacto ? const EdgeInsets.symmetric(horizontal: 3) : null,
+      padding: compacto ? const EdgeInsets.symmetric(horizontal: 5, vertical: 5) : null,
       onSelected: (_) => setState(() => _filtro = opcion),
     );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -212,7 +223,7 @@ class _DocumentosSucursalState extends ConsumerState<DocumentosSucursal> {
         controller: _buscar,
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
-          hintText: 'Buscar por nombre, entidad o número',
+          hintText: compacto ? 'Buscar documentos' : 'Buscar por nombre, entidad o número',
           prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: _buscar.text.isEmpty ? null : IconButton(
             tooltip: 'Limpiar búsqueda',
@@ -267,7 +278,10 @@ class _DocumentosSucursalState extends ConsumerState<DocumentosSucursal> {
                       padding: const EdgeInsets.only(bottom: 14),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         _cabecera(paleta),
-                        if (docs.isNotEmpty) ...[const SizedBox(height: 16), _filtros(docs)],
+                        if (docs.isNotEmpty) ...[
+                          const SizedBox(height: 16),
+                          LayoutBuilder(builder: (_, caja) => _filtros(docs, paleta, caja.maxWidth)),
+                        ],
                         if (listado.isRefreshing) const LinearProgressIndicator(),
                       ]),
                     );
@@ -393,7 +407,7 @@ class _TarjetaDocumento extends StatelessWidget {
               _dato(Icons.event_available_outlined, 'Expedición · ${fechaDocumento(doc.expedicion!)}'),
             if (doc.vencimiento != null)
               _dato(Icons.event_outlined, 'Vencimiento · ${fechaDocumento(doc.vencimiento!)}'),
-            _dato(Icons.payments_outlined, doc.costoTexto),
+            _dato(Icons.payments_outlined, (doc.costo ?? 0) > 0 ? 'Costo · ${doc.costoTexto}' : doc.costoTexto),
           ]),
           if (doc.vencimiento != null && doc.activo) ...[
             const SizedBox(height: 8),

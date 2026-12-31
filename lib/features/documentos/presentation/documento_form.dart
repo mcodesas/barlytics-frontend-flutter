@@ -237,7 +237,15 @@ class _DocumentoFormState extends State<DocumentoForm> {
       else if (conserva)
         const Text('Se conservará el archivo actual si no eliges otro.'),
       if (_leyendo) const LinearProgressIndicator(),
-      if (_errorArchivo != null) _mensaje(_errorArchivo!),
+      if (_errorArchivo != null)
+        Row(children: [
+          Expanded(child: _mensaje(_errorArchivo!)),
+          IconButton(
+            tooltip: 'Descartar intento de adjuntar',
+            icon: const Icon(Icons.close),
+            onPressed: () => setState(() => _errorArchivo = null),
+          ),
+        ]),
       Wrap(spacing: 8, runSpacing: 4, children: [
         OutlinedButton.icon(
           onPressed: _ocupado ? null : () => _leer(AdjuntoDocumento.seleccionar),
@@ -297,7 +305,7 @@ class _DocumentoFormState extends State<DocumentoForm> {
       Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 4, children: [
         TextButton(onPressed: _ocupado ? null : () => Navigator.pop(context), child: const Text('Cancelar')),
         FilledButton.icon(
-          onPressed: _ocupado ? null : _guardar,
+          onPressed: _ocupado || _errorArchivo != null ? null : _guardar,
           icon: _guardando
               ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.check_rounded),
