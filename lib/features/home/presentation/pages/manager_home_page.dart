@@ -7,6 +7,8 @@ import 'package:intl/intl.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_palette.dart';
+import '../../../documentos/presentation/avisos_documentos.dart';
+import '../../../documentos/data/documentos_api.dart';
 import '../../../../app/theme/module_visuals.dart';
 import '../../../../core/branch/branch_scope_provider.dart';
 import '../../../../core/constants/api_paths.dart';
@@ -158,6 +160,8 @@ class _ManagerHomePageState extends ConsumerState<ManagerHomePage> {
                     ),
                   ),
                 ),
+                if (widget.items.any((item) => item.keyName == 'documentos'))
+                  const SliverToBoxAdapter(child: AvisosDocumentos()),
                 SliverToBoxAdapter(
                   child: Center(
                     child: ConstrainedBox(
@@ -448,6 +452,7 @@ class _ManagerHomePageState extends ConsumerState<ManagerHomePage> {
   }
 
   Future<void> _loadAll() async {
+    ref.invalidate(avisosDocumentosProvider);
     final branchId = ref.read(branchScopeProvider).activeBranchId;
     if (branchId == null) return;
     setState(() {

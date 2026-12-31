@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/theme/app_palette.dart';
+import '../../../documentos/presentation/avisos_documentos.dart';
+import '../../../documentos/data/documentos_api.dart';
 import '../../../../app/theme/module_visuals.dart';
 import '../../../../core/branch/branch_scope_provider.dart';
 import '../../../../core/widgets/tech_background.dart';
@@ -117,6 +119,8 @@ class _RoleHomePageState extends ConsumerState<RoleHomePage> {
                     ),
                   ),
                 ),
+                if (widget.items.any((item) => item.keyName == 'documentos'))
+                  const SliverToBoxAdapter(child: AvisosDocumentos()),
                 SliverToBoxAdapter(
                   child: _CenteredContent(
                     child: Padding(
@@ -212,6 +216,7 @@ class _RoleHomePageState extends ConsumerState<RoleHomePage> {
   }
 
   Future<void> _refresh() async {
+    ref.invalidate(avisosDocumentosProvider);
     ref.invalidate(userMenuProvider);
     ref.invalidate(profileHeaderProvider);
     await ref.read(branchScopeProvider.notifier).load();

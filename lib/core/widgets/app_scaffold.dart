@@ -527,6 +527,7 @@ String _resolveCurrentPageTitle(
     '/dashboard': 'Dashboard',
     '/tesoreria': 'Tesorería · Saldos por medio',
     '/agenda_deportiva': 'Agenda deportiva y noticias',
+    '/documentos': 'Documentos del establecimiento',
     '/menu_digital': 'Menú digital',
     '/reportes': 'Reportes',
     '/reporte_resumen_ejecutivo': 'Resumen ejecutivo',

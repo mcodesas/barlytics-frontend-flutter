@@ -88,7 +88,8 @@ class AuthInterceptor extends Interceptor {
         options.headers.remove('X-Sucursal-Id');
       }
     }
-    options.headers['Accept'] = 'application/json';
+    options.headers['Accept'] = options.responseType == ResponseType.bytes
+        ? '*/*' : 'application/json';
     if (options.extra['skipTelemetry'] == true &&
         options.path == '/api/v1/error-center/report' &&
         options.headers['Authorization'] == null) {
@@ -142,6 +143,9 @@ class AuthInterceptor extends Interceptor {
           final original = err.requestOptions;
           original.headers['Authorization'] = 'Bearer $token';
           original.extra['sessionRetried'] = true;
+          // Dio ya consumió los streams al intentar enviar el formulario.
+          final data = original.data;
+          if (data is FormData) original.data = data.clone();
           final response = await _dio.fetch<dynamic>(original);
           handler.resolve(response);
           return;

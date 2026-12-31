@@ -9,6 +9,7 @@ import '../../features/auth/presentation/pages/reset_password_page.dart';
 import '../../features/public/presentation/pages/public_landing_page.dart';
 import '../../features/eventos/presentation/evento_publico_page.dart';
 import '../../features/eventos/presentation/eventos_admin_page.dart';
+import '../../features/documentos/presentation/documentos_page.dart';
 import '../../features/menu_digital/presentation/menu_digital_admin_page.dart';
 import '../../features/menu_digital/presentation/menu_digital_public_page.dart';
 import '../../features/public/presentation/pages/public_registration_page.dart';
@@ -293,6 +294,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/eventos', builder: (context,state) => const AppScaffold(child: EventosAdminPage())),
       GoRoute(path: '/carta/:slug', builder: (context, state) =>
           MenuDigitalPublicPage(slug: state.pathParameters['slug']!)),
+      GoRoute(path: '/documentos', builder: (context, state) =>
+          AppScaffold(child: DocumentosPage(
+            soloAvisos: state.uri.queryParameters['avisos'] == '1',
+          ))),
       GoRoute(path: '/menu_digital', builder: (context, state) =>
           const AppScaffold(child: MenuDigitalAdminPage())),
       GoRoute(

@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/theme/app_palette.dart';
+import '../../../documentos/presentation/avisos_documentos.dart';
+import '../../../documentos/data/documentos_api.dart';
 import '../../../../app/theme/module_visuals.dart';
 import '../../../navigation/data/models/user_menu_item.dart';
 import '../../data/admin_support_repository.dart';
@@ -32,6 +34,7 @@ class _AdminHomePageState extends ConsumerState<AdminHomePage> {
   }
 
   Future<void> _reload() async {
+    ref.invalidate(avisosDocumentosProvider);
     setState(() => _future = ref.read(adminSupportRepositoryProvider).overview());
     await _future;
   }
@@ -63,6 +66,8 @@ class _AdminHomePageState extends ConsumerState<AdminHomePage> {
                     onRefresh: _reload,
                   ),
                 ),
+                if (widget.items.any((item) => item.keyName == 'documentos'))
+                  const SliverToBoxAdapter(child: AvisosDocumentos()),
                 if (snapshot.hasError)
                   SliverToBoxAdapter(
                     child: Padding(

@@ -1,0 +1,95 @@
+name: QA de documentos del establecimiento
+on:
+  push:
+    branches: [feature/documentos-establecimiento]
+permissions:
+  contents: read
+jobs:
+  interfaz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          channel: stable
+          cache: true
+      - name: Preparar Flutter
+        run: |
+          flutter pub get
+          python3 -m pip install Pillow==11.3.0
+          python3 scripts/branding/generate-app-icons.py --platform all
+      - name: Pruebas del módulo
+        run: flutter test test/features/documentos --reporter expanded
+      - name: Análisis
+        if: success() || failure()
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
+      - name: Revisar tamaños con ejemplos ficticios
+        if: success()
+        run: |
+          mkdir -p build/qa-documentos
+          cat > test/features/documentos/preview_test.dart <<'DART'
+          import 'dart:io';
+          import 'dart:ui' as ui;
+          import 'package:flutter/material.dart';
+          import 'package:flutter/services.dart';
+          import 'package:flutter/rendering.dart';
+          import 'package:flutter_test/flutter_test.dart';
+          import 'package:shared_preferences/shared_preferences.dart';
+          import 'package:barlytics_frontend/features/documentos/domain/documento.dart';
+          import 'documentos_test.dart' as fixtures;
+          void main() {
+            testWidgets('Vista móvil y escritorio', (tester) async {
+              SharedPreferences.setMockInitialValues({});
+              await tester.runAsync(() async {
+                final root = Platform.environment['FLUTTER_ROOT']!;
+                final fuente = FontLoader('Roboto');
+                fuente.addFont(File('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf').readAsBytes().then((bytes) => ByteData.view(bytes.buffer)));
+                await fuente.load();
+                final iconos = FontLoader('MaterialIcons');
+                iconos.addFont(File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf').readAsBytes().then((bytes) => ByteData.view(bytes.buffer)));
+                await iconos.load();
+              });
+              Future<void> captura(String name) async {
+                final node = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('captura')));
+                await tester.runAsync(() async {
+                  final img = await node.toImage();
+                  final data = await img.toByteData(format: ui.ImageByteFormat.png);
+                  await File('build/qa-documentos/$name.png').writeAsBytes(data!.buffer.asUint8List());
+                  img.dispose();
+                });
+              }
+              for (final size in [const Size(390,844), const Size(1280,900)]) {
+                fixtures.tamano(tester, size);
+                await tester.pumpWidget(RepaintBoundary(key: const ValueKey('captura'), child: fixtures.listado([
+                  Documento.fromJson(fixtures.ejemplo()),
+                  Documento.fromJson(fixtures.ejemplo(id: 2, nombre: 'Registro mercantil', dias: 120, etapa: 'VIGENTE')),
+                ])));
+                await tester.pumpAndSettle();
+                await captura('lista-${size.width}');
+                await tester.tap(find.text('Nuevo documento'));
+                await tester.pumpAndSettle();
+                await captura('form-${size.width}');
+                await tester.tap(find.text('Cancelar'));
+                await tester.pumpAndSettle();
+              }
+            });
+          }
+          DART
+          flutter test test/features/documentos/preview_test.dart --reporter expanded
+          rm test/features/documentos/preview_test.dart
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: revision-de-pantallas
+          path: build/qa-documentos/*.png
+          retention-days: 1
+      - name: Pruebas de regresión
+        if: success()
+        run: flutter test --reporter expanded
+      - name: Compilar web sin publicar
+        if: success()
+        run: flutter build web --release

@@ -41,7 +41,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>BarLytics utiliza la cámara para validar entradas QR y adjuntar fotos y vídeos al asistente.</string>
+	<string>BarLytics utiliza la cámara para fotografiar documentos del establecimiento, validar entradas QR y adjuntar fotos y vídeos al asistente.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>BarLytics utiliza el micrófono para grabar consultas de voz y vídeos del asistente.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
